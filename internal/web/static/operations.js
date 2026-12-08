@@ -167,7 +167,10 @@
       card.append(head, el('p', a.instructions || 'No standing instructions added.', 'agent-instructions'));
       const details = el('details', undefined, 'entity-details'); details.append(el('summary', 'Agent ID'), el('p', a.id, 'reference')); card.append(details);
       const actions = el('div', undefined, 'ops-actions'); actions.append(button('Edit agent', () => openForm('agent', a)));
-      if (a.enabled) actions.append(button('New task', () => openForm('task', {agentId:a.id}), 'primary'));
+      if (a.enabled) {
+        const chat = el('a', 'Start chat', 'button primary'); chat.href = '/chats?agent=' + encodeURIComponent(a.id) + '#new-chat';
+        actions.append(chat, button('New task', () => openForm('task', {agentId:a.id})));
+      }
       card.append(actions); list.append(card);
     }
     if (!(state.agents || []).length) empty(list, 'Give your first agent a role', 'Save reusable instructions, then assign a specific task.', 'New agent', () => openForm('agent'));
@@ -263,7 +266,8 @@
       }
       if (t.state === 'completed') {
         const continuation = el('section', undefined, 'continue-work');
-        continuation.append(el('h3', 'What comes next?'), el('p', 'Carry this result into a new task. Keep the same agent or hand it to another.', 'muted'), button('Continue from result', () => startFollowUp(t.id), 'primary'));
+        const discuss = el('a', 'Discuss result', 'button primary'); discuss.href = '/chats?source=' + encodeURIComponent(t.id) + '#new-chat';
+        continuation.append(el('h3', 'What comes next?'), el('p', 'Discuss the result in a chat, or assign a follow-up task.', 'muted'), discuss, button('Create follow-up task', () => startFollowUp(t.id)));
         content.append(continuation);
       }
       if (d.followUps?.length) {

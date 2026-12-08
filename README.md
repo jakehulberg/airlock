@@ -1,14 +1,15 @@
 # Airlock
 
-Airlock manages durable agent tasks, workflows, schedules, and interactive agent sandboxes.
-Completed work can become a follow-up task with its result already attached. Open a completed task
-and select **Continue from result** to keep working or hand it to another agent.
+Airlock manages persistent agent chats, durable tasks, workflows, and schedules.
+Open **Chats → Start chat** for a conversation with its own longer-lived sandbox.
+Tasks use separate disposable sandboxes. A completed task offers **Discuss result** to start a chat
+with the saved result, or **Create follow-up task** to assign more independent work.
 
 The [orchestration guide](docs/orchestration.md) covers the operations console and recovery.
 
 Its interactive web UI claims agent sandboxes
 ([kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox)) and runs
-agent tasks in them. Each user gets their own short-lived sandbox, and the agent's output streams
+agent tasks in them. Each chat gets its own time-limited sandbox, and the agent's output streams
 back to the browser.
 
 This repo holds the code and CI. The deploy manifests live in the homelab repo, and Flux applies
@@ -36,7 +37,25 @@ browser ──1. OIDC (Authentik)──▶ web ──2. bearer token + user head
 - Each claim is labeled with a hash of the user's OIDC subject. Users can see and release only
   their own claims
 
-### Tasks
+### Chats and tasks
+
+Chats snapshot the selected agent's instructions and keep one sandbox across replies. The default
+chat lifetime is eight hours, bounded by the configured maximum. Completing a reply does not release
+the claim. Returning through **Chats** resumes the same environment while it remains available.
+The session has a fixed expiry: sending a message does not renew it. **End chat** releases the
+environment and retains the transcript under the existing retention policy (30 days of response
+output; one year of message records). The page displays the latest 200 messages.
+
+The **Tasks** board runs independent jobs. Their sandboxes are released after execution.
+**Discuss result** creates a separate chat with a bounded, immutable copy of the source task's
+instructions and result; it does not restore the task's files or credentials.
+
+Approval-required agents and source tasks require explicit approval on each chat message.
+Expired, ended, unavailable, and uncertain sessions cannot silently create replacement environments.
+After interrupted execution, end the chat before starting another. At most ten unexpired chat
+sessions can be open per user.
+
+### Interactive execution
 
 - A task runs the pool's command in the agent container, with the prompt on stdin. The default
   command sources `/session/env` (the Agent Vault proxy settings that the session sidecar writes)
@@ -72,6 +91,8 @@ tag by its timestamp. Both images built from one commit share the tag.
 | `AIRLOCK_POOL_SELECTOR` | all pools | Label selector for the pools users may claim from |
 | `AIRLOCK_DEFAULT_TTL` | `1h` | Claim TTL if the request doesn't set one |
 | `AIRLOCK_MAX_TTL` | `8h` | Longest TTL a user can request |
+| `AIRLOCK_CHAT_TTL` | `8h`, bounded by maximum TTL | Default lifetime for new chat sessions |
+| `AIRLOCK_CHAT_COMMAND` | Source `/session/env`, then `claude -p`; add `--continue` when `~/.claude/projects` exists | Chat fallback when the pool has no command |
 | `AIRLOCK_AGENT_CONTAINER` | `agent` | Container that tasks run in, unless the pool sets one |
 | `AIRLOCK_TASK_COMMAND` | `. /session/env 2>/dev/null; exec claude -p` | Task command, unless the pool sets one. Run with `sh -c`, prompt on stdin |
 | `AIRLOCK_TASK_TIMEOUT` | `30m` | Longest a task can run |
@@ -107,6 +128,7 @@ Optional annotations on a `SandboxWarmPool`:
 | `airlock.jakehulberg.com/description` | Shown in the claim form |
 | `airlock.jakehulberg.com/agent-container` | Container that tasks run in. Default `AIRLOCK_AGENT_CONTAINER` |
 | `airlock.jakehulberg.com/task-command` | Run with `sh -c`, prompt on stdin. Default `AIRLOCK_TASK_COMMAND` |
+| `airlock.jakehulberg.com/chat-command` | Chat-only command with session continuation; overrides the pool task command |
 
 With these, pools for different agents can run side by side. For example, a Codex pool:
 
@@ -118,6 +140,13 @@ metadata:
 ```
 
 The orchestrator can only read pools, so only cluster admins can change them.
+
+Chats prefer `chat-command`, then an existing pool `task-command`, then
+`AIRLOCK_CHAT_COMMAND`. A custom pool command must resume its agent's conversation between calls;
+keeping a pod alive alone does not give the model memory. Claude pools should use `--continue`
+after their first turn and preserve the CLI session directory in the pod. Other runtimes need
+their own continuation command. Keep the chat TTL within the Agent Vault credential session
+lifetime and the sandbox template's limits. Airlock does not renew credentials or extend claims.
 
 ### Web
 

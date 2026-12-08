@@ -1,0 +1,27 @@
+{{define "head"}}{{end}}
+{{define "content"}}
+<div class="page-heading"><div><h1>Chats</h1><p class="muted">Conversations with room to continue.</p></div><a class="button primary" href="#new-chat">Start chat</a></div>
+<div class="workspace chat-workspace">
+<section aria-label="Your chats" class="chat-list">
+{{range .Data.Chats}}
+<article class="chat-row">
+<div><h2><a href="/chats/{{.ID}}">{{.Title}}</a></h2><p class="muted">{{.Agent.Name}}</p></div>
+<div class="chat-row-state">{{if eq .State "ended"}}<span class="pill off">Ended</span>{{else if eq .State "ending"}}<span class="pill off">Ending</span>{{else if expired .Expires}}<span class="pill off">Expired</span>{{else if eq .State "provisioning"}}<span class="pill wait">Preparing</span>{{else}}<span class="pill ok">Session open</span><small class="muted">{{until .Expires}} remaining</small>{{end}}<a href="/chats/{{.ID}}">{{if or (eq .State "ended") (expired .Expires)}}View transcript{{else}}Open chat{{end}}</a></div>
+</article>
+{{else}}<div class="empty panel"><h2>A place to work together</h2><p class="muted">Choose an agent and start a conversation. Replies share the same session, files, and working context until it expires or you end it.</p></div>{{end}}
+<p class="aside-note">Need an agent to complete a job independently? <a href="/operations#tasks">Create a task</a>.</p>
+</section>
+<aside><form id="new-chat" class="panel setup" method="post" action="/chats">
+<h2>Start chat</h2>
+<input type="hidden" name="key" value="{{.Data.RequestKey}}">
+{{with .Data.Source}}<input type="hidden" name="source" value="{{.SourceID}}"><input type="hidden" name="hash" value="{{.Hash}}"><div class="notice">Discussing <strong>{{.Title}}</strong>. A saved copy of the instructions and result will be included.</div><details><summary>Review attached context</summary><pre class="output">{{.Instructions}}
+
+{{.Result}}</pre></details>{{end}}
+<label for="chat-title">Conversation name</label><input id="chat-title" name="title" required maxlength="200" placeholder="Plan the next deployment" {{with .Data.Source}}value="Discuss: {{.Title}}"{{end}}>
+<label for="chat-agent">Agent</label><select id="chat-agent" name="agent" required><option value="">Choose an agent</option>{{range .Data.Agents}}{{if .Enabled}}<option value="{{.ID}}"{{if eq .ID $.Data.SelectedAgent}} selected{{end}}>{{.Name}}{{if .ApprovalRequired}} · approval required{{end}}</option>{{end}}{{end}}</select>
+<label for="chat-ttl">Session length</label><select id="chat-ttl" name="ttl" required>{{range .Data.Lengths}}<option value="{{.Minutes}}"{{if eq .Minutes $.Data.DefaultTTLMinutes}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<p class="muted">The session stays open between messages. Its expiry is fixed; messages do not extend it. Ending the session deletes its files and keeps the transcript.</p>
+<button class="primary">Start chat</button>
+</form></aside>
+</div>
+{{end}}

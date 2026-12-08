@@ -36,9 +36,10 @@ type Claim struct {
 
 // CreateClaim is the body of POST /v1/claims.
 type CreateClaim struct {
-	Pool       string `json:"pool"`
-	Name       string `json:"name,omitempty"` // generated when empty
-	TTLMinutes int    `json:"ttlMinutes,omitempty"`
+	ShutdownTime time.Time `json:"-"` // Internal absolute deadline for a reserved chat session.
+	Pool         string    `json:"pool"`
+	Name         string    `json:"name,omitempty"` // generated when empty
+	TTLMinutes   int       `json:"ttlMinutes,omitempty"`
 }
 
 type TaskStatus string
@@ -51,6 +52,7 @@ const (
 
 // Task is one agent run inside a claimed sandbox.
 type Task struct {
+	Approved bool       `json:"approved,omitempty"`
 	ID       string     `json:"id"`
 	Claim    string     `json:"claim"`
 	Prompt   string     `json:"prompt"`
@@ -64,7 +66,8 @@ type Task struct {
 
 // CreateTask is the body of POST /v1/claims/{name}/tasks.
 type CreateTask struct {
-	Prompt string `json:"prompt"`
+	Approved bool   `json:"approved,omitempty"`
+	Prompt   string `json:"prompt"`
 }
 
 // Stream events on GET /v1/claims/{name}/tasks/{id}/stream (text/event-stream).

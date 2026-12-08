@@ -1,7 +1,7 @@
 # Durable agent orchestration
 
 Airlock coordinates queued agent work in PostgreSQL and runs it through the existing Kubernetes
-sandbox executor. Interactive conversations remain available from **Sandboxes**; **Overview** opens
+sandbox executor. Persistent conversations are available from **Chats**; low-level claims remain under **Sandboxes**; **Overview** opens
 the operations console.
 
 ## Components
@@ -100,7 +100,7 @@ restricted pool for read-only or privileged operations.
 ## Continue from a result
 
 Open a completed task from **Overview → Pick up where work finished → Review result**, then
-select **Continue from result**. Add the next instruction and choose the same agent or a different
+select **Create follow-up task**. Add the next instruction and choose the same agent or a different
 one. **Review attached context** shows the exact source text that the new task will receive.
 The source task links to its follow-ups; each follow-up links back to its source.
 

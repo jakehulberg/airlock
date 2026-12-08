@@ -40,8 +40,9 @@ const (
 	// Optional, on a SandboxWarmPool: which agent its sandboxes run, so pools for
 	// different agents (Claude Code, Codex, ...) can sit side by side. Unset means
 	// the orchestrator's defaults.
-	AnnotationContainer = "airlock.jakehulberg.com/agent-container"
-	AnnotationCommand   = "airlock.jakehulberg.com/task-command" // run with sh -c, prompt on stdin
+	AnnotationContainer   = "airlock.jakehulberg.com/agent-container"
+	AnnotationChatCommand = "airlock.jakehulberg.com/chat-command"
+	AnnotationCommand     = "airlock.jakehulberg.com/task-command" // run with sh -c, prompt on stdin
 )
 
 var (
@@ -112,8 +113,9 @@ func (s *Sandboxes) pool(ctx context.Context, name string) error {
 // Agent is a pool's agent-container and task-command annotations. Empty fields
 // mean the pool doesn't override the default.
 type Agent struct {
-	Container string
-	Command   string
+	Container   string
+	Command     string
+	ChatCommand string
 }
 
 // PoolAgent reads a pool's agent overrides. A pool deleted after the claim was
@@ -127,7 +129,7 @@ func (s *Sandboxes) PoolAgent(ctx context.Context, name string) (Agent, error) {
 		return Agent{}, err
 	}
 	a := u.GetAnnotations()
-	return Agent{Container: a[AnnotationContainer], Command: a[AnnotationCommand]}, nil
+	return Agent{Container: a[AnnotationContainer], Command: a[AnnotationCommand], ChatCommand: a[AnnotationChatCommand]}, nil
 }
 
 func (s *Sandboxes) List(ctx context.Context, user string) ([]api.Claim, error) {
@@ -181,6 +183,9 @@ func (s *Sandboxes) Create(ctx context.Context, user, userName string, req api.C
 	if req.TTLMinutes > 0 {
 		ttl = time.Duration(req.TTLMinutes) * time.Minute
 	}
+	if !req.ShutdownTime.IsZero() {
+		ttl = req.ShutdownTime.Sub(s.now())
+	}
 	if ttl <= 0 || ttl > s.MaxTTL {
 		return api.Claim{}, fmt.Errorf("%w: ttl must be between 1m and %s", ErrBadRequest, s.MaxTTL)
 	}
@@ -188,6 +193,10 @@ func (s *Sandboxes) Create(ctx context.Context, user, userName string, req api.C
 		return api.Claim{}, err
 	}
 
+	shutdown := s.now().Add(ttl)
+	if !req.ShutdownTime.IsZero() {
+		shutdown = req.ShutdownTime
+	}
 	u := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": ClaimGVR.GroupVersion().String(),
 		"kind":       "SandboxClaim",
@@ -207,7 +216,7 @@ func (s *Sandboxes) Create(ctx context.Context, user, userName string, req api.C
 			// pod's Agent Vault session, down with the claim.
 			"lifecycle": map[string]any{
 				"shutdownPolicy": "Delete",
-				"shutdownTime":   s.now().Add(ttl).UTC().Format(time.RFC3339),
+				"shutdownTime":   shutdown.UTC().Format(time.RFC3339),
 			},
 		},
 	}}

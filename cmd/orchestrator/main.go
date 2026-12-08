@@ -54,6 +54,13 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	chatTTL, err := env.Duration("AIRLOCK_CHAT_TTL", min(8*time.Hour, maxTTL))
+	if err != nil {
+		return err
+	}
+	if chatTTL < time.Minute || chatTTL > maxTTL {
+		return errors.New("AIRLOCK_CHAT_TTL must be between one minute and AIRLOCK_MAX_TTL")
+	}
 	cfg, err := kubeConfig()
 	if err != nil {
 		return err
@@ -76,13 +83,14 @@ func run(log *slog.Logger) error {
 		MaxTTL:       maxTTL,
 	}
 	tasks := &orchestrator.Tasks{
-		Sandboxes: sandboxes,
-		Executor:  &orchestrator.KubeExecutor{Config: cfg, Kube: kube},
-		Container: env.String("AIRLOCK_AGENT_CONTAINER", "agent"),
-		Command:   []string{"sh", "-c", env.String("AIRLOCK_TASK_COMMAND", defaultTaskCommand)},
-		Timeout:   taskTimeout,
-		MaxOutput: 1 << 20,
-		MaxTasks:  500,
+		Sandboxes:   sandboxes,
+		Executor:    &orchestrator.KubeExecutor{Config: cfg, Kube: kube},
+		Container:   env.String("AIRLOCK_AGENT_CONTAINER", "agent"),
+		Command:     []string{"sh", "-c", env.String("AIRLOCK_TASK_COMMAND", defaultTaskCommand)},
+		Timeout:     taskTimeout,
+		ChatCommand: []string{"sh", "-c", env.String("AIRLOCK_CHAT_COMMAND", `. /session/env 2>/dev/null; if [ -d ~/.claude/projects ]; then exec claude -p --continue; else exec claude -p; fi`)},
+		MaxOutput:   1 << 20,
+		MaxTasks:    500,
 	}
 	dbCtx, dbCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	store, err := operations.Open(dbCtx, databaseURL)
@@ -97,7 +105,7 @@ func run(log *slog.Logger) error {
 	}
 	srv := &http.Server{
 		Addr:              env.String("AIRLOCK_LISTEN", ":8081"),
-		Handler:           (&orchestrator.Server{Store: store, Sandboxes: sandboxes, Tasks: tasks, Token: token, Log: log}).Handler(),
+		Handler:           (&orchestrator.Server{Store: store, Sandboxes: sandboxes, Tasks: tasks, ChatTTL: chatTTL, Token: token, Log: log}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

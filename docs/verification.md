@@ -68,3 +68,28 @@ capabilities and resources. Agent credentials are short-lived bearer capabilitie
 active attempt, not Kubernetes projected identity tokens. Interactive SSE remains single-replica.
 The workflow editor accepts bounded JSON steps; drag-and-drop editing is not implemented. Output
 uses bounded PostgreSQL storage; external artifacts remain a future extension.
+
+## Persistent chat sessions (local verification)
+
+Chats now reserve a durable session before provisioning a dedicated claim. Automated task
+cleanup remains separate. The default chat lifetime is eight hours, bounded by the configured
+maximum; a reply completing does not delete or renew its environment.
+
+Verified locally against isolated PostgreSQL schemas and fake Kubernetes:
+
+- Concurrent creation retries reserve one session; ownership and ten-session limits are enforced.
+- Agent instructions and source task receipts are snapshotted.
+- Two messages use the same sandbox and continuation command, including after history restoration.
+- Approval-required messages cannot bypass approval through the legacy claim endpoint.
+- Expired and ended sessions reject new messages and cannot be reprovisioned.
+- Ending a session deletes its claim and preserves its saved messages.
+- The web form, streaming response, second reply, and ended transcript pass an HTTP journey test.
+- Safari desktop and 390 × 844 responsive views were inspected. The task-to-chat handoff,
+  source receipt delivery, and another reply on mobile were exercised with sample responses.
+- PostgreSQL-backed race tests, Go vet, JavaScript syntax checks, and diff checks passed.
+
+No live model call, production Kubernetes write, Flux change, or homelab repository edit was made.
+The preview uses a deterministic executor; production model memory still requires the pool's
+continuation command and its in-pod session files. The existing Claude pool already has a
+continuation command. New runtimes must supply their equivalent. Credential renewal and claim
+extension are not part of this release.
