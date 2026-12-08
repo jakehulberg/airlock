@@ -1361,3 +1361,20 @@ select {
 #follow-up-form .context-boundary { margin: 0; }
 
 #follow-up-form .form-actions { position: sticky; bottom: 0; z-index: 1; }
+
+/* Conversations emphasize a continuous session, separate from the task board. */
+.chat-workspace { align-items:start; }
+.chat-row { display:flex; justify-content:space-between; gap:24px; padding:24px 0; border-bottom:1px solid var(--border, #dce2e8); }
+.chat-row:first-child { padding-top:4px; }
+.chat-row h2 { font-size:1.15rem; margin:0 0 6px; }
+.chat-row h2 a { color:inherit; text-decoration:none; }
+.chat-row p { margin:0; }
+.chat-row-state { display:flex; flex-direction:column; align-items:flex-end; gap:8px; flex-shrink:0; }
+.session-continuity { border-left:3px solid #23766b; padding:12px 18px; margin-bottom:24px; background:#edf5f2; color:#23594e; display:flex; flex-direction:column; gap:5px; }
+.session-continuity span { font-size:.85rem; }
+#new-chat { scroll-margin-top:90px; }
+#new-chat input, #new-chat select { margin-bottom:16px; }
+#new-chat .output { max-height:240px; }
+@media (max-width:600px) { .chat-row { gap:16px; } .chat-row-state { max-width:40%; } .chat-row h2 { overflow-wrap:anywhere; } }
+#reply { scroll-margin-top:90px; }
+@media (max-width:600px) { .composer-actions > .muted { display:none; } .composer-actions { justify-content:flex-end; } }

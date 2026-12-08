@@ -10,6 +10,10 @@
   }
 
   if (reply) {
+    if (reply.dataset.expires) {
+      const delay = Date.parse(reply.dataset.expires) - Date.now();
+      setTimeout(() => location.reload(), Math.max(1000, Math.min(delay, 2147483647)));
+    }
     const text = reply.querySelector("textarea");
     text.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) reply.requestSubmit();
@@ -37,6 +41,7 @@
     });
     es.addEventListener("done", (e) => {
       es.close();
+      if (reply?.dataset.chat) { location.reload(); return; }
       connection.textContent = "";
       delete out.dataset.stream;
       const task = JSON.parse(e.data);

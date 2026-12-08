@@ -72,14 +72,15 @@ func (k *KubeExecutor) Exec(ctx context.Context, pod *corev1.Pod, container stri
 // Tasks runs interactive agent tasks in claimed sandboxes. Store persists history;
 // the in-memory cache provides low-latency SSE and one-active-task checks.
 type Tasks struct {
-	Store     *operations.Store
-	Sandboxes *Sandboxes
-	Executor  Executor
-	Container string        // the agent container in the sandbox pod, unless the pool says otherwise
-	Command   []string      // run with the prompt on stdin, unless the pool says otherwise
-	Timeout   time.Duration // per task
-	MaxOutput int           // bytes kept per task
-	MaxTasks  int           // tasks kept in total, oldest finished dropped first
+	Store       *operations.Store
+	Sandboxes   *Sandboxes
+	Executor    Executor
+	Container   string        // the agent container in the sandbox pod, unless the pool says otherwise
+	ChatCommand []string      // fallback command for a persistent chat
+	Command     []string      // run with the prompt on stdin, unless the pool says otherwise
+	Timeout     time.Duration // per task
+	MaxOutput   int           // bytes kept per task
+	MaxTasks    int           // tasks kept in total, oldest finished dropped first
 
 	mu    sync.Mutex
 	tasks map[string]*task
@@ -170,7 +171,13 @@ func newID() string {
 
 // Start runs prompt in the user's claimed sandbox. One task runs per claim at a time.
 func (s *Tasks) Start(ctx context.Context, user, claim, prompt string) (api.Task, error) {
+	return s.StartApproved(ctx, user, claim, prompt, false)
+}
+func (s *Tasks) StartApproved(ctx context.Context, user, claim, prompt string, approved bool) (api.Task, error) {
 	prompt = strings.TrimSpace(prompt)
+	if len(prompt) > 65536 {
+		return api.Task{}, fmt.Errorf("%w: messages must be at most 64 KiB", ErrBadRequest)
+	}
 	if prompt == "" {
 		return api.Task{}, fmt.Errorf("%w: prompt is required", ErrBadRequest)
 	}
@@ -183,6 +190,32 @@ func (s *Tasks) Start(ctx context.Context, user, claim, prompt string) (api.Task
 		return api.Task{}, err
 	}
 
+	executionPrompt := prompt
+	if s.Store != nil {
+		chat, err := s.Store.ChatByClaim(ctx, user, claim)
+		if err != nil && !errors.Is(err, operations.ErrNotFound) {
+			return api.Task{}, err
+		}
+		if err == nil {
+			if chat.State != "open" || !time.Now().Before(chat.Expires) {
+				return api.Task{}, fmt.Errorf("%w: this chat session has ended", ErrConflict)
+			}
+			required := chat.Agent.ApprovalRequired || chat.SourceContext != nil && chat.SourceContext.ApprovalRequired
+			if required && !approved {
+				return api.Task{}, fmt.Errorf("%w: this agent requires explicit approval for each message", ErrConflict)
+			}
+			executionPrompt = operations.ChatPrompt(chat, prompt)
+			pool, err := s.Sandboxes.PoolAgent(ctx, chat.Agent.Pool)
+			if err != nil {
+				return api.Task{}, err
+			}
+			if pool.ChatCommand != "" {
+				command = []string{"sh", "-c", pool.ChatCommand}
+			} else if pool.Command == "" && len(s.ChatCommand) > 0 {
+				command = s.ChatCommand
+			}
+		}
+	}
 	s.mu.Lock()
 	if s.tasks == nil {
 		s.tasks = map[string]*task{}
@@ -199,11 +232,12 @@ func (s *Tasks) Start(ctx context.Context, user, claim, prompt string) (api.Task
 		limit:   s.MaxOutput,
 		changed: make(chan struct{}),
 		t: api.Task{
-			ID:      newID(),
-			Claim:   claim,
-			Prompt:  prompt,
-			Status:  api.TaskRunning,
-			Started: time.Now(),
+			ID:       newID(),
+			Approved: approved,
+			Claim:    claim,
+			Prompt:   prompt,
+			Status:   api.TaskRunning,
+			Started:  time.Now(),
 		},
 	}
 	if s.Store != nil {
@@ -224,7 +258,7 @@ func (s *Tasks) Start(ctx context.Context, user, claim, prompt string) (api.Task
 		// Not the request's context: the task outlives the request.
 		runCtx, cancel := context.WithTimeout(context.Background(), s.Timeout)
 		defer cancel()
-		code, err := s.Executor.Exec(runCtx, pod, container, command, strings.NewReader(prompt+"\n"), t)
+		code, err := s.Executor.Exec(runCtx, pod, container, command, strings.NewReader(executionPrompt+"\n"), t)
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 			err = fmt.Errorf("timed out after %s", s.Timeout)
 		}

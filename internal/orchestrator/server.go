@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jakehulberg/airlock/internal/api"
 	"github.com/jakehulberg/airlock/internal/operations"
@@ -16,6 +17,7 @@ import (
 // Server is the orchestrator's HTTP API. It is only meant to be reached by the
 // web app, which authenticates users and passes their identity in headers.
 type Server struct {
+	ChatTTL   time.Duration
 	Store     *operations.Store
 	Sandboxes *Sandboxes
 	Tasks     *Tasks
@@ -32,6 +34,7 @@ func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
 	if s.Store != nil {
 		s.operationsRoutes(api)
+		s.chatRoutes(api)
 		mux.HandleFunc("/v1/agent/", s.agentAPI)
 	}
 	api.HandleFunc("GET /v1/pools", s.pools)

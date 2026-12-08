@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jakehulberg/airlock/internal/api"
 )
 
@@ -54,7 +55,19 @@ func (s *Tasks) persistInteractive(t *task, insert bool) error {
 		return err
 	}
 	if insert {
-		_, err = s.Store.DB.Exec(ctx, `INSERT INTO interactive_tasks(id,owner,claim,data,active,pod_name,pod_uid) VALUES($1,$2,$3,$4,true,$5,$6)`, v.ID, t.owner, v.Claim, b, t.podName, t.podUID)
+		err = s.Store.Transaction(ctx, func(tx pgx.Tx) error {
+			var state string
+			var expires time.Time
+			e := tx.QueryRow(ctx, `SELECT state,expires_at FROM chat_sessions WHERE owner=$1 AND claim_name=$2 FOR SHARE`, t.owner, v.Claim).Scan(&state, &expires)
+			if e != nil && e != pgx.ErrNoRows {
+				return e
+			}
+			if e == nil && (state != "open" || !time.Now().Before(expires)) {
+				return ErrConflict
+			}
+			_, e = tx.Exec(ctx, `INSERT INTO interactive_tasks(id,owner,claim,data,active,pod_name,pod_uid) VALUES($1,$2,$3,$4,true,$5,$6)`, v.ID, t.owner, v.Claim, b, t.podName, t.podUID)
+			return e
+		})
 		if err != nil {
 			return fmt.Errorf("%w: sandbox has active or uncertain work, or history could not be persisted", ErrConflict)
 		}
