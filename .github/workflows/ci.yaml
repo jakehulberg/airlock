@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17.6-alpine
+        image: postgres:17.11-alpine
         env:
           POSTGRES_PASSWORD: airlock-test-only
           POSTGRES_DB: airlock
