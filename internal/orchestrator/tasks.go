@@ -21,6 +21,7 @@ import (
 	"k8s.io/utils/exec"
 
 	"github.com/jakehulberg/airlock/internal/api"
+	"github.com/jakehulberg/airlock/internal/operations"
 )
 
 // Executor runs a command in a container and returns its exit code.
@@ -68,10 +69,10 @@ func (k *KubeExecutor) Exec(ctx context.Context, pod *corev1.Pod, container stri
 	return 0, nil
 }
 
-// Tasks runs agent tasks in claimed sandboxes and keeps their output in memory.
-// Output is lost when the orchestrator restarts; the sandbox is the source of
-// truth for anything the agent produced.
+// Tasks runs interactive agent tasks in claimed sandboxes. Store persists history;
+// the in-memory cache provides low-latency SSE and one-active-task checks.
 type Tasks struct {
+	Store     *operations.Store
 	Sandboxes *Sandboxes
 	Executor  Executor
 	Container string        // the agent container in the sandbox pod, unless the pool says otherwise
@@ -86,8 +87,11 @@ type Tasks struct {
 }
 
 type task struct {
-	owner string
-	limit int // bytes of output kept
+	podName string
+	podUID  string
+	owner   string
+	persist func() error
+	limit   int // bytes of output kept
 
 	mu        sync.Mutex
 	t         api.Task
@@ -112,6 +116,11 @@ func (t *task) Write(p []byte) (int, error) {
 	}
 	close(t.changed)
 	t.changed = make(chan struct{})
+	if t.persist != nil {
+		if err := t.persist(); err != nil {
+			return 0, err
+		}
+	}
 	return len(p), nil
 }
 
@@ -129,6 +138,12 @@ func (t *task) finish(code int, err error) {
 			t.t.Status = api.TaskSucceeded
 		} else {
 			t.t.Status = api.TaskFailed
+		}
+	}
+	if t.persist != nil {
+		if err := t.persist(); err != nil {
+			t.t.Status = api.TaskFailed
+			t.t.Error = "Execution result could not be persisted; outcome is uncertain"
 		}
 	}
 	close(t.changed)
@@ -180,6 +195,7 @@ func (s *Tasks) Start(ctx context.Context, user, claim, prompt string) (api.Task
 	}
 	t := &task{
 		owner:   user,
+		podName: pod.Name, podUID: string(pod.UID),
 		limit:   s.MaxOutput,
 		changed: make(chan struct{}),
 		t: api.Task{
@@ -189,6 +205,13 @@ func (s *Tasks) Start(ctx context.Context, user, claim, prompt string) (api.Task
 			Status:  api.TaskRunning,
 			Started: time.Now(),
 		},
+	}
+	if s.Store != nil {
+		if err := s.persistInteractive(t, true); err != nil {
+			s.mu.Unlock()
+			return api.Task{}, err
+		}
+		t.persist = func() error { return s.persistInteractive(t, false) }
 	}
 	s.tasks[t.t.ID] = t
 	s.prune()
@@ -327,8 +350,15 @@ func (s *Tasks) Follow(ctx context.Context, user, claim, id string, onOutput fun
 	}
 }
 
-// Forget drops a claim's tasks, after the claim is released.
-func (s *Tasks) Forget(user, claim string) {
+// Forget releases the durable claim lock while retaining history, or drops the
+// in-memory records when persistence is not configured (unit tests).
+func (s *Tasks) Forget(user, claim string) error {
+	if s.Store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err := s.Store.DB.Exec(ctx, `UPDATE interactive_tasks SET active=false,released=true,updated_at=now() WHERE owner=$1 AND claim=$2`, user, claim)
+		return err // Durable history remains available after release.
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, t := range s.tasks {
@@ -336,4 +366,5 @@ func (s *Tasks) Forget(user, claim string) {
 			delete(s.tasks, id)
 		}
 	}
+	return nil
 }
