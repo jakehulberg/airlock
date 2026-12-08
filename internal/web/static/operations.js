@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  let state = {}, detailID = null, snapshot = '', detailSnapshot = '', loadingDetail = false, successTimer;
+  let state = {}, detailID = null, snapshot = '', detailSnapshot = '', loadingDetail = false, successTimer, followUpSource = null;
   const $ = id => document.getElementById(id);
   const el = (tag, text, className) => {
     const n = document.createElement(tag);
@@ -67,7 +67,7 @@
   }
   function taskActions(t, includeView = true) {
     const a = el('div', undefined, 'ops-actions');
-    if (includeView) a.append(button('View task', () => detail(t.id)));
+    if (includeView) a.append(button(t.state === 'completed' ? 'Review result' : 'View task', () => detail(t.id)));
     if (t.state === 'awaiting_approval') {
       a.append(button('Approve', () => action(t.id, 'approve'), 'primary'), button('Reject', () => action(t.id, 'reject'), 'danger'));
     } else if (t.state === 'failed' && t.attempt_count < t.max_attempts) {
@@ -90,7 +90,7 @@
     for (const a of items) {
       const row = el('div', undefined, 'ops-feed');
       const known = (state.tasks || []).find(t => t.id === a.reference)?.title || a.reference;
-      const info = el('div'); info.append(el('strong', label(a.kind)), el('p', known, 'muted reference'));
+      const info = el('div'); info.append(el('strong', a.kind === 'task.follow_up_created' ? 'Follow-up created' : label(a.kind.replaceAll('.', ' '))), el('p', known, 'muted reference'));
       row.append(el('span', '', 'feed-dot'), info, el('time', date(a.created_at), 'muted')); target.append(row);
     }
   }
@@ -117,6 +117,13 @@
     const active = (state.tasks || []).filter(t => !terminal.includes(t.state));
     $('overview-tasks').replaceChildren(...active.slice(0, 5).map(taskCard));
     if (!active.length) empty($('overview-tasks'), 'Ready for your next task', 'Choose an agent and describe the outcome you need.', 'New task', () => openForm('task'));
+    const finished = (state.tasks || []).filter(t => t.state === 'completed').slice(0, 3);
+    $('recent-results').replaceChildren(...finished.map(t => {
+      const row = el('div', undefined, 'result-row');
+      const info = el('div'); info.append(el('h3', t.title), el('p', agentName(t.agent_id), 'muted'));
+      row.append(info, button('Review result', () => detail(t.id))); return row;
+    }));
+    if (!finished.length) $('recent-results').append(el('p', 'Completed tasks will appear here. Open a result to continue the work or hand it to another agent.', 'empty-inline'));
     const pending = (state.approvals || []).length;
     const uncertain = state.counts?.uncertain || 0;
     $('attention').replaceChildren(el('strong', pending ? pending + (pending === 1 ? ' task needs approval' : ' tasks need approval') : 'No approvals pending'), el('p', pending ? 'Review the instructions before work begins.' : 'Tasks requiring your review will appear here.', 'muted'));
@@ -126,6 +133,30 @@
     for (const [name, count] of [['Enabled agents', (state.agents || []).filter(a => a.enabled).length], ['Running workflows', (state.runs || []).filter(r => r.state === 'running').length], ['Active schedules', (state.schedules || []).filter(s => s.enabled).length]]) {
       const row = el('div', undefined, 'summary-row'); row.append(el('span', name), el('strong', String(count))); $('workspace-summary').append(row);
     }
+  }
+  function sourceReceipt(c, linkSource = false) {
+    const box = el('div');
+    box.append(el('span', 'Context from completed work', 'receipt-label'), el('h3', c.title), el('p', agentName(c.agentId) + ' / Attempt ' + c.attempt, 'muted'));
+    if (linkSource && c.sourceAvailable) box.append(button('Open source task', () => detail(c.sourceId)));
+    if (linkSource && !c.sourceAvailable) box.append(el('p', 'The original task has expired. This saved context remains available.', 'muted'));
+    const preview = el('details', undefined, 'context-preview');
+    preview.append(el('summary', 'Review attached context'), el('h4', 'Source instructions'), el('p', c.instructions, 'prompt-text'), el('h4', label(c.resultKind)), el('pre', c.result, 'output'));
+    box.append(preview);
+    if (c.truncated) box.append(el('p', 'Partial context: the beginning of the source instructions and result is included, up to 64 KiB total. Review it before continuing.', 'notice'));
+    return box;
+  }
+  async function startFollowUp(id) {
+    const c = await api('/tasks/' + encodeURIComponent(id) + '/follow-up-context');
+    followUpSource = c;
+    const f = $('follow-up-form'); f.reset(); delete f.dataset.idempotencyKey;
+    f.querySelector('.form-error').hidden = true;
+    f.elements.agentId.value = (state.agents || []).some(a => a.id === c.agentId && a.enabled) ? c.agentId : f.elements.agentId.options[0]?.value || '';
+    f.elements.approvalRequired.checked = true;
+    f.elements.approvalRequired.disabled = c.approvalRequired;
+    $('follow-up-approval-help').textContent = c.approvalRequired ? 'The source required approval. This follow-up will also wait for review.' : 'Review the new instructions and attached context before work starts.';
+    $('follow-up-source').replaceChildren(sourceReceipt(c));
+    $('task-detail').close(); detailID = null;
+    $('follow-up-dialog').showModal(); f.elements.title.focus({preventScroll:true}); $('follow-up-dialog').scrollTop = 0;
   }
   function renderAgents() {
     const list = $('agent-list'); list.replaceChildren();
@@ -188,7 +219,7 @@
     const enabled = (state.agents || []).filter(a => a.enabled);
     document.querySelectorAll('.agent-select').forEach(s => options(s, enabled, 'Create an enabled agent first'));
     options($('workflow-select'), state.workflows || [], 'Create a workflow first');
-    $('task-agent-note').hidden = enabled.length > 0; $('save-task').disabled = enabled.length === 0;
+    $('task-agent-note').hidden = enabled.length > 0; $('save-task').disabled = enabled.length === 0; $('save-follow-up').disabled = enabled.length === 0;
     const pending = (state.approvals || []).length;
     $('approval-count').hidden = !pending; $('approval-count').textContent = String(pending);
     renderOverview(); board(); renderAgents(); renderWorkflows(); renderSchedules();
@@ -227,6 +258,19 @@
       const facts = el('dl', undefined, 'detail-facts');
       for (const [name, value] of [['Created', date(t.created_at)], ['Attempts', t.attempt_count + ' of ' + t.max_attempts], ['Priority', String(t.priority)]]) { const group = el('div'); group.append(el('dt', name), el('dd', value)); facts.append(group); }
       content.replaceChildren(head, facts, el('h3', 'Task instructions'), el('p', t.prompt, 'prompt-text'));
+      if (d.sourceContext) {
+        const source = el('section', undefined, 'source-receipt'); source.append(sourceReceipt(d.sourceContext, true)); content.append(source);
+      }
+      if (t.state === 'completed') {
+        const continuation = el('section', undefined, 'continue-work');
+        continuation.append(el('h3', 'What comes next?'), el('p', 'Carry this result into a new task. Keep the same agent or hand it to another.', 'muted'), button('Continue from result', () => startFollowUp(t.id), 'primary'));
+        content.append(continuation);
+      }
+      if (d.followUps?.length) {
+        const followups = el('section', undefined, 'follow-up-list'); followups.append(el('h3', 'Work continued here'));
+        for (const next of d.followUps) { const row = el('div', undefined, 'result-row'); row.append(button(next.title, () => detail(next.id)), badge(next.state)); followups.append(row); }
+        content.append(followups);
+      }
       if (t.attempt_count === 0 && !terminal.includes(t.state)) {
         const section = el('details', undefined, 'advanced'); section.append(el('summary', 'Change assigned agent'));
         const assignLabel = el('label', 'Assigned agent'), select = el('select'); options(select, (state.agents || []).filter(a => a.enabled), 'No enabled agents'); select.value = t.agent_id;
@@ -264,6 +308,18 @@
       } catch (err) { error(err); } finally { submitting = false; submit.disabled = id === 'task-form' && !(state.agents || []).some(a => a.enabled); submit.textContent = original; }
     });
   }
+  $('follow-up-form').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target, submit = $('save-follow-up');
+    if (f.dataset.submitting || !followUpSource) return;
+    f.dataset.submitting = 'true'; submit.disabled = true; submit.textContent = 'Creating…'; f.querySelector('.form-error').hidden = true;
+    try {
+      const data = Object.fromEntries(new FormData(f));
+      const task = await api('/tasks/' + encodeURIComponent(followUpSource.sourceId) + '/follow-ups', {...data, approvalRequired:f.elements.approvalRequired.checked, contextHash:followUpSource.hash, idempotencyKey:(f.dataset.idempotencyKey ||= crypto.randomUUID())});
+      $('follow-up-dialog').close(); delete f.dataset.idempotencyKey;
+      await refresh(); location.hash = 'tasks'; await detail(task.id); success('Follow-up created. The source context is attached.');
+    } catch (err) { error(err); }
+    finally { delete f.dataset.submitting; submit.disabled = !(state.agents || []).some(a => a.enabled); submit.textContent = 'Create follow-up'; }
+  });
   form('agent-form', '/agents', (d, f) => ({...d, enabled:f.enabled.checked, approvalRequired:f.approvalRequired.checked, delegates:d.delegates.split(',').map(s => s.trim()).filter(Boolean)}), 'Agent saved. You can now assign it a task.');
   form('task-form', '/tasks', (d, f) => ({...d, priority:Number(d.priority), maxAttempts:Number(d.maxAttempts), timeoutSeconds:Number(d.timeoutSeconds), approvalRequired:f.approvalRequired.checked, idempotencyKey:(f.dataset.idempotencyKey ||= crypto.randomUUID())}), 'Task created. Follow its progress in Tasks.');
   form('workflow-form', '/workflows', d => {

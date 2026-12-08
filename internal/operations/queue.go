@@ -46,6 +46,14 @@ func (s *Store) Claim(ctx context.Context, worker string, capacity int) (*Work, 
 		candidate.Attempt = ID()
 		candidate.Claim = "airlock-auto-" + candidate.Attempt
 		candidate.SandboxOwner = "airlock:execution:" + candidate.Attempt
+		var receipt []byte
+		err = tx.QueryRow(ctx, `SELECT receipt FROM task_context WHERE task_id=$1`, candidate.Task.ID).Scan(&receipt)
+		if err != nil && err != pgx.ErrNoRows {
+			return err
+		}
+		if err == nil {
+			candidate.Task.Prompt += contextPrompt(receipt)
+		}
 		// Dependencies are transferred as data, never as authority or credentials.
 		rows, err := tx.Query(ctx, `SELECT t.title,COALESCE(a.result::text,a.output) FROM dependencies d JOIN tasks t ON t.id=d.dependency_id JOIN attempts a ON a.task_id=t.id AND a.number=t.attempt_count WHERE d.task_id=$1`, candidate.Task.ID)
 		if err != nil {

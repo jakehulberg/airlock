@@ -1,6 +1,9 @@
 # Airlock
 
 Airlock manages durable agent tasks, workflows, schedules, and interactive agent sandboxes.
+Completed work can become a follow-up task with its result already attached. Open a completed task
+and select **Continue from result** to keep working or hand it to another agent.
+
 The [orchestration guide](docs/orchestration.md) covers the operations console and recovery.
 
 Its interactive web UI claims agent sandboxes

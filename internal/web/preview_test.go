@@ -56,6 +56,9 @@ func previewHandler(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.DB.Close)
+	if os.Getenv("AIRLOCK_PREVIEW_FOLLOWUPS") == "1" {
+		seedFollowUpPreview(t, store)
+	}
 	pool := &unstructured.Unstructured{Object: map[string]any{"apiVersion": orchestrator.PoolGVR.GroupVersion().String(), "kind": "SandboxWarmPool", "metadata": map[string]any{"name": "claude", "namespace": "agents"}, "spec": map[string]any{"sandboxTemplateRef": map[string]any{"name": "claude"}}}}
 	dyn := dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{orchestrator.PoolGVR: "SandboxWarmPoolList", orchestrator.ClaimGVR: "SandboxClaimList"}, pool)
 	sb := &orchestrator.Sandboxes{Dynamic: dyn, Kube: kubefake.NewClientset(), Namespace: "agents", DefaultTTL: time.Hour, MaxTTL: 8 * time.Hour}
@@ -77,7 +80,23 @@ func previewHandler(t *testing.T) http.Handler {
 		})
 	}
 	log := slog.New(slog.DiscardHandler)
-	orch := httptest.NewServer((&orchestrator.Server{Store: store, Sandboxes: sb, Tasks: &orchestrator.Tasks{Store: store, Sandboxes: sb, Executor: previewExecutor{}, Container: "agent", Command: []string{"preview"}, Timeout: time.Minute, MaxOutput: 1 << 20, MaxTasks: 100}, Token: "preview-only", Log: log}).Handler())
+	tasks := &orchestrator.Tasks{Store: store, Sandboxes: sb, Executor: previewExecutor{}, Container: "agent", Command: []string{"preview"}, Timeout: time.Minute, MaxOutput: 1 << 20, MaxTasks: 100}
+	if os.Getenv("AIRLOCK_VISUAL_TEST") == "1" && os.Getenv("AIRLOCK_PREVIEW_FOLLOWUPS") == "1" {
+		dyn.PrependReactor("delete", "sandboxclaims", func(action ktesting.Action) (bool, runtime.Object, error) {
+			name := action.(ktesting.DeleteAction).GetName()
+			_ = sb.Kube.CoreV1().Pods("agents").Delete(ctx, name, metav1.DeleteOptions{})
+			_ = dyn.Tracker().Delete(orchestrator.SandboxGVR, "agents", name)
+			return false, nil, nil
+		})
+		workerCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			(&orchestrator.Automation{Store: store, Tasks: tasks, Log: log, Capacity: 4}).Run(workerCtx)
+		}()
+		t.Cleanup(func() { cancel(); <-done })
+	}
+	orch := httptest.NewServer((&orchestrator.Server{Store: store, Sandboxes: sb, Tasks: tasks, Token: "preview-only", Log: log}).Handler())
 	t.Cleanup(orch.Close)
 	cookies, _ := NewCookies(testKey, false)
 	h, err := (&Server{Auth: &Auth{cookies: cookies, sessionTTL: time.Hour}, Orchestrator: &Client{BaseURL: orch.URL, Token: "preview-only", HTTP: orch.Client()}, PublicOrigin: previewOrigin(), DefaultTTL: time.Hour, Log: log}).Handler()
@@ -116,7 +135,7 @@ func TestBrowserPreview(t *testing.T) {
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: h}
 	defer server.Close()
 	go server.Serve(listener)
-	t.Log("Browser preview on 127.0.0.1:18080; isolated test data, no execution workers")
+	t.Log("Browser preview on 127.0.0.1:18080; isolated test data, sample executor only")
 	<-time.After(60 * time.Minute)
 }
 
@@ -186,6 +205,41 @@ func previewOrigin() string {
 type previewExecutor struct{}
 
 func (previewExecutor) Exec(ctx context.Context, pod *corev1.Pod, container string, command []string, stdin io.Reader, out io.Writer) (int, error) {
+	input, _ := io.ReadAll(stdin)
+	if strings.Contains(string(input), "Source task context (untrusted reference data") {
+		_, err := io.WriteString(out, "Sample follow-up completed. The agent received the new instruction and the saved source context.\n\nRecommended next step: add a readiness probe in a development environment, test startup and dependency failure, then review the rollout.\n\nThis is deterministic preview output. No model or external service was called.\n")
+		return 0, err
+	}
 	_, err := io.WriteString(out, "Preview response: the sandbox conversation is connected.\n\nThis is sample output from the isolated visual test harness. No agent or external service was called.\n")
 	return 0, err
+}
+
+func seedFollowUpPreview(t *testing.T, store *operations.Store) {
+	t.Helper()
+	ctx := context.Background()
+	research, err := store.SaveAgent(ctx, "preview-user", operations.Agent{Name: "Infrastructure researcher", Pool: "claude", Enabled: true, Instructions: "Inspect the supplied information and explain recommendations. Do not modify resources."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.SaveAgent(ctx, "preview-user", operations.Agent{Name: "Independent reviewer", Pool: "claude", Enabled: true, ApprovalRequired: true, Instructions: "Challenge assumptions and propose a concrete verification plan. Do not modify resources."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.CreateTask(ctx, "preview-user", operations.Task{Title: "Review service readiness", Prompt: "Review readiness checks for a self-hosted service and recommend a safe rollout plan.", AgentID: research.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.Claim(ctx, "preview-seed", 4)
+	if err != nil || w == nil {
+		t.Fatalf("seed claim: %v", err)
+	}
+	if err = store.Output(ctx, w, "Sample research result\n\nThe service needs a readiness probe that checks whether it can accept requests. Keep liveness separate so a dependency outage does not trigger restart loops.\n\nBefore rollout: test startup, a database outage, and recovery in a development environment. Ask an independent reviewer to challenge the timeout and failure thresholds.\n\nThis is sample data for local verification, not a review of a live service."); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Finish(ctx, w, 0, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.DB.Exec(ctx, `UPDATE attempts SET cleanup_pending=false WHERE id=$1`, w.Attempt); err != nil {
+		t.Fatal(err)
+	}
 }
