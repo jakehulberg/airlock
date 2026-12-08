@@ -5,23 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · Airlock</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/shell.js" defer></script>
   {{block "head" .}}{{end}}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="bar">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">a</span>Airlock</a>
-    {{if .User.Subject}}
-    <form method="post" action="/logout" class="user">
-      <span>{{.User.Name}}</span>
-      <button class="link">Sign out</button>
-    </form>
-    {{end}}
+    <a class="brand" href="/operations"><span class="brand-mark" aria-hidden="true"><span></span><span></span></span>Airlock</a>
+    {{if .User.Subject}}<button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="app-nav">Menu</button>{{end}}
   </header>
-  {{if .User.Subject}}<nav class="ops-nav" aria-label="Main navigation"><a href="/operations#overview">Overview</a><a href="/">Sandboxes</a><a href="/operations#agents">Agents</a><a href="/operations#tasks">Tasks</a><a href="/operations#workflows">Workflows</a><a href="/operations#schedules">Schedules</a><a href="/operations#activity">Activity</a><a href="/operations#approvals">Approvals</a></nav>{{end}}
- <main id="main">{{block "content" .}}{{end}}</main>
+  {{if .User.Subject}}
+  <aside class="app-rail" id="app-nav">
+    <nav class="ops-nav" aria-label="Main navigation">
+      <a href="/operations#overview" data-section="overview"><span aria-hidden="true">◫</span>Overview</a>
+      <a href="/operations#tasks" data-section="tasks"><span aria-hidden="true">☷</span>Tasks</a>
+      <a href="/operations#approvals" data-section="approvals"><span aria-hidden="true">◇</span>Approvals<span id="approval-count" class="nav-count" hidden></span></a>
+      <div class="nav-divider"></div>
+      <a href="/operations#agents" data-section="agents"><span aria-hidden="true">◎</span>Agents</a>
+      <a href="/operations#workflows" data-section="workflows"><span aria-hidden="true">⇄</span>Workflows</a>
+      <a href="/operations#schedules" data-section="schedules"><span aria-hidden="true">◷</span>Schedules</a>
+      <div class="nav-divider"></div>
+      <a href="/" data-section="sandboxes"><span aria-hidden="true">▣</span>Sandboxes</a>
+      <a href="/operations#activity" data-section="activity"><span aria-hidden="true">≋</span>Activity</a>
+    </nav>
+    <div class="rail-footer"><p>Agent workspace</p><form method="post" action="/logout" class="user"><span>{{.User.Name}}</span><button class="link">Sign out</button></form></div>
+  </aside>
+  {{end}}
+  <main id="main" tabindex="-1">{{block "content" .}}{{end}}</main>
 </body>
 </html>
-
 {{define "status"}}{{if .Deleting}}<span class="pill off">Releasing</span>{{else if expired .ShutdownTime}}<span class="pill off">Expired</span>{{else if .Ready}}<span class="pill ok">Ready</span>{{else}}<span class="pill wait" title="{{.Message}}">Starting</span>{{end}}{{end}}
 {{define "task-status"}}<span class="pill {{if eq .Status "running"}}wait{{else if eq .Status "succeeded"}}ok{{else}}bad{{end}}">{{if eq .Status "running"}}Running{{else if eq .Status "succeeded"}}Completed{{else}}Failed{{end}}</span>{{end}}

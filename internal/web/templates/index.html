@@ -1,7 +1,7 @@
 {{define "head"}}<script src="/static/overview.js" defer></script>{{end}}
 {{define "content"}}
 <div class="page-heading">
-  <div><p class="eyebrow">Workspace</p><h1>Sandboxes</h1><p class="muted">Manage your environments and continue your agent sessions.</p></div>
+  <div><h1>Sandboxes</h1><p class="muted">Manage your environments and continue your agent sessions.</p></div>
   <a class="button primary" href="#new-sandbox">New sandbox</a>
 </div>
 <div class="workspace">
@@ -13,11 +13,11 @@
     <article class="sandbox-row">
       <div class="sandbox-main"><a class="sandbox-name" href="/claims/{{.Name}}">{{.Name}}</a><p class="muted">{{.Pool}}</p></div>
       <div class="sandbox-state">{{template "status" .}}<span class="muted" title="{{clock .ShutdownTime}}">{{if expired .ShutdownTime}}Expired{{else}}{{until .ShutdownTime}} remaining{{end}}</span></div>
-      <a class="button small" href="/claims/{{.Name}}">Open<span class="sr-only"> {{.Name}}</span> <span aria-hidden="true">→</span></a>
+      <a class="button small" href="/claims/{{.Name}}">Open<span class="sr-only"> {{.Name}}</span></a>
     </article>
     {{end}}
   {{else}}
-    <div class="empty"><h3>No sandboxes yet</h3><p class="muted">Create an environment to start working with an agent.</p><a href="#new-sandbox">Create your first sandbox →</a></div>
+    <div class="empty"><h3>No sandboxes yet</h3><p class="muted">Create an environment to start working with an agent.</p><a href="#new-sandbox">Create your first sandbox</a></div>
   {{end}}
   </div>
 </section>

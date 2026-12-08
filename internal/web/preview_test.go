@@ -20,11 +20,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jakehulberg/airlock/internal/operations"
 	"github.com/jakehulberg/airlock/internal/orchestrator"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 func previewHandler(t *testing.T) http.Handler {
@@ -55,15 +59,38 @@ func previewHandler(t *testing.T) http.Handler {
 	pool := &unstructured.Unstructured{Object: map[string]any{"apiVersion": orchestrator.PoolGVR.GroupVersion().String(), "kind": "SandboxWarmPool", "metadata": map[string]any{"name": "claude", "namespace": "agents"}, "spec": map[string]any{"sandboxTemplateRef": map[string]any{"name": "claude"}}}}
 	dyn := dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{orchestrator.PoolGVR: "SandboxWarmPoolList", orchestrator.ClaimGVR: "SandboxClaimList"}, pool)
 	sb := &orchestrator.Sandboxes{Dynamic: dyn, Kube: kubefake.NewClientset(), Namespace: "agents", DefaultTTL: time.Hour, MaxTTL: 8 * time.Hour}
+	if os.Getenv("AIRLOCK_VISUAL_TEST") == "1" {
+		dyn.PrependReactor("create", "sandboxclaims", func(action ktesting.Action) (bool, runtime.Object, error) {
+			u := action.(ktesting.CreateAction).GetObject().(*unstructured.Unstructured)
+			if u.GetName() == "" {
+				u.SetName("preview-" + operations.ID()[:8])
+			}
+			u.SetCreationTimestamp(metav1.Now())
+			u.SetUID(types.UID(operations.ID()))
+			u.Object["status"] = map[string]any{"sandbox": map[string]any{"name": u.GetName()}, "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}
+			sandbox := &unstructured.Unstructured{Object: map[string]any{"apiVersion": orchestrator.SandboxGVR.GroupVersion().String(), "kind": "Sandbox", "metadata": map[string]any{"name": u.GetName(), "namespace": "agents"}}}
+			if err := dyn.Tracker().Create(orchestrator.SandboxGVR, sandbox, "agents"); err != nil {
+				return true, nil, err
+			}
+			_, err := sb.Kube.CoreV1().Pods("agents").Create(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: u.GetName(), Namespace: "agents", UID: types.UID(operations.ID())}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent"}}}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}, metav1.CreateOptions{})
+			return err != nil, nil, err
+		})
+	}
 	log := slog.New(slog.DiscardHandler)
-	orch := httptest.NewServer((&orchestrator.Server{Store: store, Sandboxes: sb, Tasks: &orchestrator.Tasks{}, Token: "preview-only", Log: log}).Handler())
+	orch := httptest.NewServer((&orchestrator.Server{Store: store, Sandboxes: sb, Tasks: &orchestrator.Tasks{Store: store, Sandboxes: sb, Executor: previewExecutor{}, Container: "agent", Command: []string{"preview"}, Timeout: time.Minute, MaxOutput: 1 << 20, MaxTasks: 100}, Token: "preview-only", Log: log}).Handler())
 	t.Cleanup(orch.Close)
 	cookies, _ := NewCookies(testKey, false)
-	h, err := (&Server{Auth: &Auth{cookies: cookies, sessionTTL: time.Hour}, Orchestrator: &Client{BaseURL: orch.URL, Token: "preview-only", HTTP: orch.Client()}, PublicOrigin: "http://127.0.0.1:18080", DefaultTTL: time.Hour, Log: log}).Handler()
+	h, err := (&Server{Auth: &Auth{cookies: cookies, sessionTTL: time.Hour}, Orchestrator: &Client{BaseURL: orch.URL, Token: "preview-only", HTTP: orch.Client()}, PublicOrigin: previewOrigin(), DefaultTTL: time.Hour, Log: log}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The opt-in preview is accessible both through its configured private URL and loopback.
+		// Production always uses Server.sameOrigin without this test-only adjustment.
+		if os.Getenv("AIRLOCK_VISUAL_TEST") == "1" && r.Header.Get("Origin") == "http://127.0.0.1:18080" {
+			r = r.Clone(r.Context())
+			r.Header.Set("Origin", previewOrigin())
+		}
 		signed := httptest.NewRecorder()
 		_ = setCookie(cookies, signed, sessionCookie, User{Subject: "preview-user", Name: "Browser verification"}, time.Hour)
 		r.AddCookie(signed.Result().Cookies()[0])
@@ -75,6 +102,13 @@ func TestBrowserPreview(t *testing.T) {
 		t.Skip("opt-in browser verification harness")
 	}
 	h := previewHandler(t)
+	// Optional live assets for visual iteration; this exists only in the opt-in test binary.
+	if dir := os.Getenv("AIRLOCK_PREVIEW_ASSET_DIR"); dir != "" {
+		mux := http.NewServeMux()
+		mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(dir))))
+		mux.Handle("/", h)
+		h = mux
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:18080")
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +117,7 @@ func TestBrowserPreview(t *testing.T) {
 	defer server.Close()
 	go server.Serve(listener)
 	t.Log("Browser preview on 127.0.0.1:18080; isolated test data, no execution workers")
-	<-time.After(15 * time.Minute)
+	<-time.After(60 * time.Minute)
 }
 
 func TestOperationsHTTPJourneys(t *testing.T) {
@@ -139,4 +173,19 @@ func TestOperationsHTTPJourneys(t *testing.T) {
 	if len(snapshot["tasks"].([]any)) != 2 || len(snapshot["schedules"].([]any)) != 1 {
 		t.Fatal(snapshot)
 	}
+}
+
+func previewOrigin() string {
+	if origin := os.Getenv("AIRLOCK_PREVIEW_ORIGIN"); origin != "" {
+		return origin
+	}
+	return "http://127.0.0.1:18080"
+}
+
+// previewExecutor returns deterministic sample output without running a process or using credentials.
+type previewExecutor struct{}
+
+func (previewExecutor) Exec(ctx context.Context, pod *corev1.Pod, container string, command []string, stdin io.Reader, out io.Writer) (int, error) {
+	_, err := io.WriteString(out, "Preview response: the sandbox conversation is connected.\n\nThis is sample output from the isolated visual test harness. No agent or external service was called.\n")
+	return 0, err
 }

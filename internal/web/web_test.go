@@ -332,7 +332,7 @@ func TestOperationsPageAndAuthentication(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	for _, want := range []string{"Create task", "Workflow definitions", "Schedules", "Require approval", "/static/operations.js"} {
+	for _, want := range []string{"Create task", "New workflow", "Schedules", "Require approval", "/static/operations.js"} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("missing %q", want)
 		}

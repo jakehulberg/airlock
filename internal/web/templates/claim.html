@@ -2,7 +2,7 @@
 {{define "content"}}
 {{with .Data.Claim}}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Sandboxes</a><span aria-hidden="true">/</span><span>Session</span></nav>
-<div class="page-heading"><div><p class="eyebrow">Agent session</p><h1>{{.Name}}</h1></div>{{template "status" .}}</div>
+<div class="page-heading"><div><h1>{{.Name}}</h1></div>{{template "status" .}}</div>
 {{end}}
 <div class="workspace session-workspace">
 <section class="chat" aria-labelledby="conversation-heading">
@@ -38,7 +38,7 @@
   <div class="release-area"><p class="muted">Release this environment when you are finished. Its files will be deleted.</p><form method="post" action="/claims/{{.Name}}/release"><button class="danger"{{if .Deleting}} disabled{{end}}>Release sandbox</button></form></div>
 </section>
 {{end}}
-<p class="aside-note">Task history is temporary and clears when the service restarts. Conversation continuity depends on the agent pool configuration.</p>
+<p class="aside-note">Saved task history is available in Operations. Conversation continuity depends on the agent pool configuration.</p>
 </aside>
 </div>
 {{end}}
