@@ -341,7 +341,16 @@ func (s *Store) Detail(ctx context.Context, owner, id string) (map[string]any, e
 		return nil, err
 	}
 	out := map[string]any{"task": json.RawMessage(b)}
-	for key, q := range map[string]string{"attempts": `SELECT to_jsonb(a)-'sandbox_owner' FROM attempts a WHERE task_id=$1 ORDER BY number`, "dependencies": `SELECT to_jsonb(d) FROM dependencies d WHERE task_id=$1`, "messages": `SELECT to_jsonb(m) FROM messages m WHERE task_id=$1 ORDER BY created_at LIMIT 200`} {
+	var receipt []byte
+	err = s.DB.QueryRow(ctx, `SELECT receipt || jsonb_build_object('sourceAvailable',source_task_id IS NOT NULL) FROM task_context WHERE task_id=$1`, id).Scan(&receipt)
+	if err != nil && err != pgx.ErrNoRows {
+		return nil, err
+	}
+	if err == nil {
+		out["sourceContext"] = json.RawMessage(receipt)
+	}
+
+	for key, q := range map[string]string{"followUps": `SELECT jsonb_build_object('id',t.id,'title',t.title,'state',t.state) FROM task_context c JOIN tasks t ON t.id=c.task_id WHERE c.source_task_id=$1 ORDER BY t.created_at LIMIT 100`, "attempts": `SELECT to_jsonb(a)-'sandbox_owner' FROM attempts a WHERE task_id=$1 ORDER BY number`, "dependencies": `SELECT to_jsonb(d) FROM dependencies d WHERE task_id=$1`, "messages": `SELECT to_jsonb(m) FROM messages m WHERE task_id=$1 ORDER BY created_at LIMIT 200`} {
 		rows, err := s.DB.Query(ctx, q, id)
 		if err != nil {
 			return nil, err

@@ -9,6 +9,7 @@
 <section id="overview" class="ops-section">
   <div id="metrics" class="ops-metrics" aria-label="Task counts"></div>
   <div class="overview-grid"><section class="panel overview-work"><div class="section-heading"><h2>Work in progress</h2><a href="#tasks">All tasks</a></div><div id="overview-tasks"></div></section><section class="panel overview-attention"><h2>Needs your attention</h2><div id="attention"></div><div id="workspace-summary"></div></section></div>
+  <section class="panel completed-work"><div class="section-heading"><div><h2>Pick up where work finished</h2><p class="muted">Turn a result into the next task, with its context already attached.</p></div></div><div id="recent-results"></div></section>
   <section class="panel feed-panel"><div class="section-heading"><h2>Recent activity</h2><a href="#activity">Full activity</a></div><div id="recent-activity"></div></section>
   <details class="history-disclosure"><summary>Interactive execution history</summary><div id="interactive-history" class="entity-list"></div></details>
 </section>
@@ -49,6 +50,18 @@
 <label>One-time execution<input name="at" placeholder="2026-12-15T08:00:00-06:00"><small>Use an ISO timestamp instead of a cron expression.</small></label>
 <details class="advanced"><summary>Execution policy</summary><div class="form-grid"><label>Overlapping runs<select name="concurrency"><option value="forbid">Skip while running</option><option value="allow">Allow overlapping runs</option></select></label><label>Missed executions<select name="missed"><option value="once">Run once after interruption</option><option value="skip">Skip missed executions</option></select></label></div></details>
 <label class="check"><input type="checkbox" name="enabled" checked><span>Enabled</span></label><footer class="form-actions"><button type="button" data-close="schedule-dialog">Cancel</button><button class="primary">Save schedule</button></footer></form></dialog>
+
+<dialog id="follow-up-dialog" class="form-dialog" aria-labelledby="follow-up-title">
+<div class="dialog-heading"><div><h2 id="follow-up-title">Continue from result</h2><p class="muted">The previous work comes with you.</p></div><button type="button" data-close="follow-up-dialog" class="icon-button" aria-label="Close follow-up form">×</button></div>
+<form id="follow-up-form" class="ops-form"><p class="form-error" role="alert" hidden></p>
+<div id="follow-up-source" class="source-receipt"></div>
+<p class="context-boundary">Carries the source instructions and retained result. Files, credentials, and earlier tasks are not included.</p>
+<label>Next task title<input name="title" required maxlength="200" placeholder="e.g. Review the proposed changes"></label>
+<label>Agent<select name="agentId" class="agent-select" required></select><small>Keep the same agent or choose a different perspective.</small></label>
+<label>What should happen next?<textarea name="prompt" rows="5" required maxlength="65536" placeholder="Describe the next outcome. The source context is already attached."></textarea></label>
+<label class="check"><input type="checkbox" name="approvalRequired" checked><span>Require approval before execution<small id="follow-up-approval-help">Review the new instructions and attached context before work starts.</small></span></label>
+<footer class="form-actions"><button type="button" data-close="follow-up-dialog">Cancel</button><button class="primary" id="save-follow-up">Create follow-up</button></footer>
+</form></dialog>
 
 <dialog id="task-detail" class="detail-dialog" aria-labelledby="task-detail-label"><div class="dialog-heading"><h2 id="task-detail-label" class="detail-label">Task details</h2><button id="close-detail" type="button" class="icon-button" aria-label="Close task details">×</button></div><p id="detail-error" class="form-error" role="alert" hidden></p><div id="detail-content"></div></dialog>
 {{end}}

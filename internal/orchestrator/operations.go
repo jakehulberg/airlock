@@ -46,6 +46,18 @@ func (s *Server) operationsRoutes(mux *http.ServeMux) {
 		v, e := s.Store.CreateTask(r.Context(), user(r), v)
 		s.operationResponse(w, r, v, e)
 	})
+	mux.HandleFunc("GET /v1/operations/tasks/{id}/follow-up-context", func(w http.ResponseWriter, r *http.Request) {
+		v, e := s.Store.FollowUpContext(r.Context(), user(r), r.PathValue("id"))
+		s.operationResponse(w, r, v, e)
+	})
+	mux.HandleFunc("POST /v1/operations/tasks/{id}/follow-ups", func(w http.ResponseWriter, r *http.Request) {
+		var v operations.FollowUpRequest
+		if !decode(w, r, &v) {
+			return
+		}
+		task, e := s.Store.CreateFollowUp(r.Context(), user(r), r.PathValue("id"), v)
+		s.operationResponse(w, r, task, e)
+	})
 	mux.HandleFunc("POST /v1/operations/tasks/{id}/assign", func(w http.ResponseWriter, r *http.Request) {
 		var v struct {
 			AgentID  string `json:"agentId"`

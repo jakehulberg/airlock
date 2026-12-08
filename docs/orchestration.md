@@ -97,6 +97,37 @@ options, network destinations, and resource permissions remain controlled by the
 and Agent Vault access bundle. Instructions alone are not a security boundary. Configure a separate
 restricted pool for read-only or privileged operations.
 
+## Continue from a result
+
+Open a completed task from **Overview → Pick up where work finished → Review result**, then
+select **Continue from result**. Add the next instruction and choose the same agent or a different
+one. **Review attached context** shows the exact source text that the new task will receive.
+The source task links to its follow-ups; each follow-up links back to its source.
+
+A follow-up is independent queued work, not a retry or a resumed sandbox. Airlock saves a receipt
+of the successful attempt when the follow-up is created: the source title, attempt number, original
+instructions (up to 16 KiB), and structured result or output (up to 48 KiB). The UI marks partial
+context. It carries only the immediate source, not the entire chain. Files, tools, credentials,
+workflow membership, and sandbox state are not transferred. The selected agent's pool and standing
+instructions apply as usual; source text is marked as untrusted reference data in the execution prompt.
+
+The source must be completed and have a retained result. If output has expired and there is no
+structured result, create a new task and supply the necessary context. Creation verifies a digest
+of the reviewed receipt; if retention changed it, reopen the composer. Retried submissions with the
+same owner-scoped idempotency key return the same task. Source and target agent ownership are checked
+inside the transaction. Follow-ups inherit any source approval requirement, and the target agent's
+approval policy also applies. The composer requests approval by default.
+
+The saved receipt survives source-output expiration and source-task pruning. It is retained with
+the follow-up task and deleted when that task is pruned. This intentionally retains up to 64 KiB of
+source text beyond the normal 30-day output window; include it in your PostgreSQL storage and backup
+policy. Creating later follow-ups does not recursively copy older receipts.
+
+Upgrade the orchestrator and web together. Migration `008_follow_ups.sql` runs automatically; it
+adds one indexed table and requires no new environment variables, CRDs, credentials, or network
+permissions. As with other schema upgrades, take a database backup before upgrading; an older
+application refuses a newer schema. The existing deployment and startup commands are unchanged.
+
 ## Scheduling
 
 Schedules support five-field cron expressions and IANA timezones, or one future RFC3339 timestamp.
@@ -154,6 +185,8 @@ checks. Every database query is scoped to that owner.
 | `POST /agents` | Create or edit an agent by optional `id` |
 | `POST /tasks` | Create task; optional owner-scoped `idempotencyKey` |
 | `GET /tasks/{id}` | Instructions, attempts, logs, dependencies, messages |
+| `GET /tasks/{id}/follow-up-context` | Bounded source receipt and digest for a completed task |
+| `POST /tasks/{id}/follow-ups` | `title`, `prompt`, `agentId`, `contextHash`, optional `approvalRequired` and `idempotencyKey` |
 | `POST /tasks/{id}/assign` | Reassign unstarted work; invalidates prior approval |
 | `POST /tasks/{id}/{action}` | `queue`, `cancel`, `retry`, `approve`, `reject` |
 | `POST /workflows` | Create or edit a DAG |
@@ -191,12 +224,25 @@ Integration tests create and drop uniquely named schemas in the supplied test da
 this variable at a production database. CI provides PostgreSQL and runs the same integration tests
 alongside the existing format, vet, race, and multi-architecture image workflow.
 
-`TestBrowserPreview` is an opt-in test-only harness with a separate schema, fake Kubernetes, and no
-execution workers. It supplies a test identity for browser checks and is never compiled into the
-production binaries. Use `AIRLOCK_VISUAL_TEST=1` with the test database variable and run
-`go test ./internal/web -run TestBrowserPreview -v -timeout 16m`; it listens on loopback port 18080
-for 15 minutes. Before starting a developer preview, check existing Tailscale Serve routes, add a
-private route without replacing unrelated routes, and verify it. Never enable Funnel.
+`TestBrowserPreview` is an opt-in test-only harness with a separate schema and fake Kubernetes.
+It supplies a test identity and deterministic sample output, and is never compiled into production
+binaries. Start the ordinary empty preview with:
+
+```sh
+AIRLOCK_VISUAL_TEST=1 AIRLOCK_TEST_DATABASE_URL="$AIRLOCK_TEST_DATABASE_URL" \
+  go test ./internal/web -run '^TestBrowserPreview$' -v -timeout 65m
+```
+
+It listens on loopback port 18080 for 60 minutes. Add `AIRLOCK_PREVIEW_FOLLOWUPS=1` to seed a completed
+research result and two agents, and enable the real queue/automation loop against fake Kubernetes
+and the sample executor. This lets you create, approve, execute, and inspect follow-ups without
+calling a model or external service. Test data lives in a disposable schema.
+
+Before starting a preview, inspect `tailscale serve status`, choose an unused HTTPS port, and add a
+private route to `http://127.0.0.1:18080`. Set `AIRLOCK_PREVIEW_ORIGIN` to that HTTPS origin. Existing
+routes must remain intact; never enable Funnel. The test harness also accepts the loopback origin.
+`AIRLOCK_PREVIEW_ASSET_DIR` optionally serves local CSS and JavaScript while iterating; templates
+still require rebuilding the test binary.
 
 Live OIDC, gVisor, Agent Vault, CNPG failover, R2 backup restoration, and production NetworkPolicy
 behavior require cluster acceptance testing. The Kubernetes health example additionally needs a

@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -26,13 +27,21 @@ func (s *Server) operationsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.Orchestrator.request(r.Context(), userFrom(r.Context()), r.Method, "/v1/operations"+path, body)
 	if err != nil {
-		s.fail(w, r, err)
+		status, message := http.StatusBadGateway, "The orchestrator is unavailable. Try again shortly."
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status < 500 {
+			status, message = apiErr.Status, apiErr.Message
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 		return
 	}
 	defer resp.Body.Close()
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(resp.StatusCode)
 	if path == "/stream" {
 		buf := make([]byte, 32<<10)
 		for {
