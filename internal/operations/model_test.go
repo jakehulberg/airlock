@@ -49,3 +49,27 @@ func TestScheduleTimezone(t *testing.T) {
 		t.Fatal("timezone override accepted")
 	}
 }
+
+func TestTwiceDaily(t *testing.T) {
+	s := Schedule{DailyTimes: []string{"18:45", "08:15"}, Timezone: "America/Chicago"}
+	at := time.Date(2027, 3, 13, 12, 0, 0, 0, time.UTC)
+	for _, want := range []string{"2027-03-13T14:15:00Z", "2027-03-14T00:45:00Z", "2027-03-14T13:15:00Z"} {
+		next, err := s.NextAfter(at)
+		if err != nil || next.UTC().Format(time.RFC3339) != want {
+			t.Fatalf("want %s, got %v (%v)", want, next, err)
+		}
+		at = next
+	}
+	for _, invalid := range []Schedule{
+		{DailyTimes: []string{"08:15"}},
+		{DailyTimes: []string{"08:15", "08:15"}},
+		{DailyTimes: []string{"08:15", "25:00"}},
+		{DailyTimes: s.DailyTimes, At: &at},
+		{DailyTimes: s.DailyTimes, Cron: "0 8 * * *"},
+		{DailyTimes: s.DailyTimes, Timezone: "invalid"},
+	} {
+		if _, err := invalid.NextAfter(at); err == nil {
+			t.Errorf("accepted %+v", invalid)
+		}
+	}
+}

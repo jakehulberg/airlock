@@ -1429,3 +1429,31 @@ select {
 @media (max-width:600px) { .chat-row { gap:16px; } .chat-row-state { max-width:40%; } .chat-row h2 { overflow-wrap:anywhere; } }
 #reply { scroll-margin-top:90px; }
 @media (max-width:600px) { .composer-actions > .muted { display:none; } .composer-actions { justify-content:flex-end; } }
+
+#schedule-summary {
+  display: block;
+  padding: 12px 16px;
+  background: #eff5ff;
+  color: var(--accent);
+  border-radius: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+#schedule-form .form-grid, #schedule-form label {
+  min-width: 0;
+}
+#schedule-form .form-actions label {
+  margin-right: auto;
+}
+#schedule-form .form-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+}
+@media (max-width: 700px) {
+  #schedule-form { gap: 16px; }
+  #schedule-form .form-actions button { font-size: 13px; padding-inline: 9px; }
+  #schedule-form .form-grid { gap: 12px; }
+  #schedule-form .paired-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
