@@ -956,8 +956,58 @@ dialog::backdrop {
 .wide-dialog {
   width: min(760px, calc(100vw - 40px));
 }
-.code-input {
-  font: 12px/1.8 ui-monospace, SFMono-Regular, Menlo, monospace;
+#workflow-editor {
+  display: grid;
+  gap: 26px;
+  min-width: 0;
+}
+.step-editor, .step-dependencies {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 10px;
+}
+.step-editor {
+  scroll-margin-top: 24px;
+  position: relative;
+  gap: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.step-editor > legend {
+  padding: 0 12px 0 0;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 600;
+}
+.step-editor > button {
+  position: absolute;
+  right: 0;
+  top: -32px;
+  background: var(--surface);
+}
+.step-editor label, .step-editor .form-grid {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-dependencies legend {
+  font-weight: 600;
+  padding: 0;
+}
+.step-dependencies p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+#workflow-form .form-actions {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+}
+#add-step {
+  margin-right: auto;
+  color: var(--accent);
 }
 .detail-dialog {
   width: min(800px, calc(100vw - 40px));
@@ -1301,7 +1351,8 @@ dialog::backdrop {
   input, select, textarea {
     font-size: 16px;
   }
-  .code-input {
+  #workflow-form .form-actions button {
+    padding-inline: 9px;
     font-size: 13px;
   }
   #detail-content {
