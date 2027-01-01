@@ -45,6 +45,96 @@
     if (fn) box.append(button(actionText, fn, 'primary'));
     target.append(box);
   }
+  const editor = $('workflow-editor');
+  const addStep = $('add-step');
+  function updateStepLabels() {
+    const rows = [...editor.children];
+    rows.forEach((row, index) => {
+      const title = row.querySelector('.step-title').value.trim();
+      const references = editor.querySelectorAll('[data-source="' + index + '"]');
+      for (const input of references) {
+        input.nextElementSibling.textContent = (index + 1) + '. ' + (title || 'Untitled step');
+      }
+      const remove = row.querySelector('button');
+      if (remove) {
+        remove.disabled = [...references].some(input => input.checked);
+        row.querySelector('.removal-note').hidden = !remove.disabled;
+      }
+    });
+  }
+  function editSteps(steps) {
+    editor.replaceChildren();
+    addStep.disabled = steps.length >= 32;
+    const agents = (state.agents || []).filter(a => a.enabled);
+    steps.forEach((step, index) => {
+      const row = $('workflow-step').content.firstElementChild.cloneNode(true);
+      const title = row.querySelector('.step-title'), agent = row.querySelector('select');
+      const prompt = row.querySelector('textarea'), approval = row.querySelector('.step-approval');
+      row.querySelector('legend').textContent = 'Step ' + (index + 1);
+      title.value = step.title;
+      title.oninput = updateStepLabels;
+      prompt.value = step.prompt || '';
+      prompt.oninput = () => prompt.setCustomValidity(prompt.value.trim() ? '' : 'Enter instructions for this step.');
+      if (prompt.value) prompt.oninput();
+      let requestedApproval = !!step.approval;
+      approval.onchange = () => { requestedApproval = approval.checked; };
+      options(agent, agents, 'Create an enabled agent first');
+      if (step.agentId && !agents.some(a => a.id === step.agentId)) {
+        agent.prepend(new Option(agentName(step.agentId) + ' (unavailable)', ''));
+        agent.value = '';
+      } else if (step.agentId) agent.value = step.agentId;
+      else if (agents.length > 1) {
+        agent.prepend(new Option('Choose an agent', ''));
+        agent.value = '';
+      }
+      agent.onchange = () => {
+        const required = agents.find(a => a.id === agent.value)?.approvalRequired;
+        approval.disabled = !!required;
+        approval.checked = !!required || requestedApproval;
+        row.querySelector('small').hidden = !required;
+      };
+      agent.onchange();
+      const deps = row.querySelector('.step-dependencies');
+      steps.forEach((source, i) => {
+        const selected = step.needs?.includes(source.key);
+        if (i >= index && !selected) return;
+        const choice = el('label', undefined, 'check'), input = el('input');
+        input.type = 'checkbox'; input.checked = !!selected;
+        input.dataset.source = i; input.value = source.key;
+        input.onchange = updateStepLabels;
+        choice.append(input, el('span')); deps.append(choice);
+      });
+      deps.hidden = !deps.querySelector('input');
+      if (steps.length > 1) {
+        const remove = button('Remove', () => {
+          const remaining = readSteps();
+          remaining.splice(index, 1);
+          editSteps(remaining);
+          editor.children[Math.min(index, remaining.length - 1)].querySelector('input').focus();
+        }, 'quiet');
+        remove.setAttribute('aria-label', 'Remove step ' + (index + 1));
+        row.append(remove, el('small', 'To remove this step, uncheck it under Wait for in the steps that depend on it.', 'removal-note muted'));
+      }
+      row.readStep = () => ({
+        ...step, title:title.value.trim(), agentId:agent.value, prompt:prompt.value, approval:requestedApproval,
+        needs:[...deps.querySelectorAll('input:checked')].map(input => input.value)
+      });
+      editor.append(row);
+    });
+    updateStepLabels();
+  }
+  function readSteps() {
+    return [...editor.children].map(row => row.readStep());
+  }
+  addStep.onclick = () => {
+    const steps = readSteps();
+    let n = steps.length + 1;
+    while (steps.some(s => s.key === 'step-' + n)) n++;
+    steps.push({key:'step-' + n, title:'', needs:[steps.at(-1).key]});
+    editSteps(steps);
+    editor.lastElementChild.querySelector('input').focus({preventScroll:true});
+    editor.lastElementChild.scrollIntoView({block:'start'});
+  };
   function openForm(kind, data) {
     const f = $(kind + '-form'); f.reset();
     delete f.dataset.idempotencyKey;
@@ -56,6 +146,10 @@
       const field = f.elements.namedItem(key); if (!field) continue;
       if (field.type === 'checkbox') field.checked = value;
       else field.value = Array.isArray(value) ? (key === 'delegates' ? value.join(', ') : JSON.stringify(value, null, 2)) : (value ?? '');
+    }
+    if (kind === 'workflow') {
+      const steps = data?.steps.map(s => ({...s, title:s.title || s.key}));
+      editSteps(steps || [{key:'step-1', title:''}]);
     }
     $(kind + '-dialog').showModal();
   }
@@ -182,7 +276,7 @@
       const steps = el('ol', undefined, 'workflow-steps');
       for (const step of w.steps) {
         const item = el('li'); item.append(el('strong', step.title || step.key), el('p', agentName(step.agentId), 'muted'));
-        if (step.needs?.length) item.append(el('small', 'After ' + step.needs.join(', ')));
+        if (step.needs?.length) item.append(el('small', 'After ' + step.needs.map(key => w.steps.find(s => s.key === key)?.title || key).join(', ')));
         if (step.approval) item.append(el('small', 'Approval required'));
         steps.append(item);
       }
@@ -326,11 +420,7 @@
   });
   form('agent-form', '/agents', (d, f) => ({...d, enabled:f.enabled.checked, approvalRequired:f.approvalRequired.checked, delegates:d.delegates.split(',').map(s => s.trim()).filter(Boolean)}), 'Agent saved. You can now assign it a task.');
   form('task-form', '/tasks', (d, f) => ({...d, priority:Number(d.priority), maxAttempts:Number(d.maxAttempts), timeoutSeconds:Number(d.timeoutSeconds), approvalRequired:f.approvalRequired.checked, idempotencyKey:(f.dataset.idempotencyKey ||= crypto.randomUUID())}), 'Task created. Follow its progress in Tasks.');
-  form('workflow-form', '/workflows', d => {
-    let steps; try { steps = JSON.parse(d.steps); } catch { throw new Error('Steps must be valid JSON. Check quotation marks, commas, and brackets.'); }
-    if (!Array.isArray(steps)) throw new Error('Steps must be a JSON array.');
-    return {...d, steps};
-  }, 'Workflow saved.');
+  form('workflow-form', '/workflows', d => ({...d, steps:readSteps()}), 'Workflow saved.');
   form('schedule-form', '/schedules', (d, f) => ({...d, enabled:f.enabled.checked, at:d.at || null}), 'Schedule saved.');
   const pages = {
     overview:['A clear view of your agents and their work.', 'New task', 'task'],

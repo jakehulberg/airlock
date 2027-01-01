@@ -84,9 +84,14 @@ complete successfully. A failed or cancelled dependency fails its waiting descen
 Steps can also set `maxAttempts` and `timeoutSeconds`. Workflow
 completion waits for every task, including delegated tasks, to reach a terminal state.
 
-Create logical agents first, then paste a workflow's steps into the workflow editor. The supplied
-[security research example](../examples/daily-kubernetes-security.json) uses three logical agents
-with the existing `claude` pool. Replace its agent IDs with IDs from **Agents**. Running it stores the
+Create agents first, then choose **Workflows → New workflow**. Name each step, select its agent,
+and enter instructions. **Add step** defaults to waiting for the previous step. Under **Wait for**,
+select the prerequisites or clear all selections to start independently. To remove a step,
+clear any selections that depend on it first. Save the workflow, then choose **Run now** or
+create a recurring run under **Schedules**.
+
+The [security research example](../examples/daily-kubernetes-security.json) uses three logical agents
+with the existing `claude` pool. Running it stores the
 final report in the reporting task's output and optional structured result. Scheduled and manual
 workflow runs use the same execution infrastructure.
 

@@ -42,7 +42,33 @@
 <footer class="form-actions"><button type="button" data-close="task-dialog">Cancel</button><button class="primary" id="save-task">Create task</button></footer></form></dialog>
 
 <dialog id="workflow-dialog" class="form-dialog wide-dialog" aria-labelledby="workflow-dialog-title"><div class="dialog-heading"><div><h2 id="workflow-dialog-title">New workflow</h2><p class="muted">Connect agent tasks into a repeatable sequence.</p></div><button type="button" data-close="workflow-dialog" class="icon-button" aria-label="Close workflow form">×</button></div>
-<form id="workflow-form" class="ops-form"><p class="form-error" role="alert" hidden></p><input type="hidden" name="id"><label>Name<input name="name" required placeholder="e.g. Weekly infrastructure review"></label><label>Steps (JSON)<textarea class="code-input" name="steps" rows="10" required spellcheck="false" placeholder='[{"key":"review","title":"Review","agentId":"agent ID","prompt":"Review the deployment","needs":[],"approval":true}]' aria-describedby="workflow-help"></textarea><small id="workflow-help">Each step uses key, title, agentId, prompt, needs (earlier step keys), and approval. Copy agent IDs from the Agents page.</small></label><footer class="form-actions"><button type="button" data-close="workflow-dialog">Cancel</button><button class="primary">Save workflow</button></footer></form></dialog>
+<form id="workflow-form" class="ops-form">
+  <p class="form-error" role="alert" hidden></p>
+  <input type="hidden" name="id">
+  <label>Workflow name<input name="name" required pattern=".*\S.*" placeholder="e.g. Weekly infrastructure review"></label>
+  <div id="workflow-editor"></div>
+  <footer class="form-actions">
+    <button type="button" id="add-step">+ Add step</button>
+    <button type="button" data-close="workflow-dialog">Cancel</button>
+    <button class="primary">Save workflow</button>
+  </footer>
+</form></dialog>
+<template id="workflow-step">
+  <fieldset class="step-editor">
+    <legend></legend>
+    <div class="form-grid">
+      <label>Step name<input class="step-title" placeholder="e.g. Review changes" required pattern=".*\S.*"></label>
+      <label>Agent<select required></select></label>
+    </div>
+    <label>Instructions<textarea required rows="4" placeholder="Describe what the agent should do and what to return."></textarea></label>
+    <fieldset class="step-dependencies">
+      <legend>Wait for</legend>
+      <p class="muted">Leave all unchecked to start independently.</p>
+    </fieldset>
+    <label class="check"><input type="checkbox" class="step-approval"><span>Require my approval before this step starts<small hidden>This agent always requires approval.</small></span></label>
+  </fieldset>
+</template>
+
 
 <dialog id="schedule-dialog" class="form-dialog" aria-labelledby="schedule-dialog-title"><div class="dialog-heading"><div><h2 id="schedule-dialog-title">New schedule</h2><p class="muted">Run a workflow once or on a recurring schedule.</p></div><button type="button" data-close="schedule-dialog" class="icon-button" aria-label="Close schedule form">×</button></div>
 <form id="schedule-form" class="ops-form"><p class="form-error" role="alert" hidden></p><input type="hidden" name="id"><label>Name<input name="name" required placeholder="e.g. Morning review"></label><label>Workflow<select name="workflowId" id="workflow-select" required></select></label>
