@@ -71,11 +71,32 @@
 
 
 <dialog id="schedule-dialog" class="form-dialog" aria-labelledby="schedule-dialog-title"><div class="dialog-heading"><div><h2 id="schedule-dialog-title">New schedule</h2><p class="muted">Run a workflow once or on a recurring schedule.</p></div><button type="button" data-close="schedule-dialog" class="icon-button" aria-label="Close schedule form">×</button></div>
-<form id="schedule-form" class="ops-form"><p class="form-error" role="alert" hidden></p><input type="hidden" name="id"><label>Name<input name="name" required placeholder="e.g. Morning review"></label><label>Workflow<select name="workflowId" id="workflow-select" required></select></label>
-<div class="form-grid"><label>Cron expression<input name="cron" placeholder="0 8 * * *"><small>Five fields. This example runs daily at 08:00.</small></label><label>Timezone<input name="timezone" value="America/Chicago" required><small>Use an IANA name, such as America/Chicago.</small></label></div>
-<label>One-time execution<input name="at" placeholder="2026-12-15T08:00:00-06:00"><small>Use an ISO timestamp instead of a cron expression.</small></label>
+<form id="schedule-form" class="ops-form"><p class="form-error" role="alert" hidden></p><input type="hidden" name="id"><div class="form-grid">
+  <label>Schedule name<input name="name" required placeholder="e.g. Morning review"></label>
+  <label>Workflow<select name="workflowId" id="workflow-select" required></select></label>
+</div>
+<div class="form-grid">
+  <label>Frequency<select id="frequency">
+    <option value="daily">Daily</option>
+    <option value="twice">Twice daily</option>
+    <option value="weekdays">Weekdays</option>
+    <option value="weekly">Weekly</option>
+    <option value="once">Once</option>
+    <option value="custom">Custom cron</option>
+  </select></label>
+  <label>Time zone<input name="timezone" list="timezones" value="America/Chicago" required></label>
+  <datalist id="timezones"></datalist>
+</div>
+<div class="form-grid">
+  <label>Day of the week<select id="schedule-day"></select></label>
+  <label><span id="time-label">Run time</span><input type="time" id="run-time" required value="08:00"></label>
+  <label>Second run<input type="time" id="second-run" required value="20:00"></label>
+  <label>Date and time<input type="datetime-local" id="run-once" required step="any"></label>
+  <label>Cron expression<input name="cron" required placeholder="0 8 * * *"><small>Enter a five-field expression, such as 0 8 * * * for 8 AM daily.</small></label>
+</div>
+<output id="schedule-summary" aria-live="polite"></output>
 <details class="advanced"><summary>Execution policy</summary><div class="form-grid"><label>Overlapping runs<select name="concurrency"><option value="forbid">Skip while running</option><option value="allow">Allow overlapping runs</option></select></label><label>Missed executions<select name="missed"><option value="once">Run once after interruption</option><option value="skip">Skip missed executions</option></select></label></div></details>
-<label class="check"><input type="checkbox" name="enabled" checked><span>Enabled</span></label><footer class="form-actions"><button type="button" data-close="schedule-dialog">Cancel</button><button class="primary">Save schedule</button></footer></form></dialog>
+<footer class="form-actions"><label class="check"><input type="checkbox" name="enabled" checked><span>Enabled</span></label><button type="button" data-close="schedule-dialog">Cancel</button><button class="primary">Save schedule</button></footer></form></dialog>
 
 <dialog id="follow-up-dialog" class="form-dialog" aria-labelledby="follow-up-title">
 <div class="dialog-heading"><div><h2 id="follow-up-title">Create follow-up task</h2><p class="muted">The previous work comes with you.</p></div><button type="button" data-close="follow-up-dialog" class="icon-button" aria-label="Close follow-up form">×</button></div>

@@ -135,7 +135,10 @@ application refuses a newer schema. The existing deployment and startup commands
 
 ## Scheduling
 
-Schedules support five-field cron expressions and IANA timezones, or one future RFC3339 timestamp.
+Choose Daily, Twice daily, Weekdays or Weekly and select the run times and time zone.
+Once uses the browser’s local time zone. Custom cron accepts five-field expressions.
+The API accepts a cron expression with an IANA time zone, two distinct 24-hour `HH:MM`
+values in `dailyTimes` with a time zone, or one future RFC3339 timestamp in `at`.
 `missed: once` coalesces missed executions into one run; `missed: skip` skips runs more than one
 minute late. `concurrency: forbid` skips a scheduled fire while its workflow is running and rejects
 run-now in that situation. `allow` permits overlapping runs within execution capacity.

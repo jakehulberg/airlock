@@ -65,6 +65,7 @@ type Schedule struct {
 	Name        string     `json:"name"`
 	WorkflowID  string     `json:"workflowId"`
 	Cron        string     `json:"cron"`
+	DailyTimes  []string   `json:"dailyTimes,omitempty"`
 	Timezone    string     `json:"timezone"`
 	At          *time.Time `json:"at,omitempty"`
 	Enabled     bool       `json:"enabled"`
@@ -74,6 +75,28 @@ type Schedule struct {
 }
 
 func (s Schedule) NextAfter(after time.Time) (time.Time, error) {
+	// Independent minute/hour pairs cannot always be represented by one cron expression.
+	if len(s.DailyTimes) != 0 {
+		if s.At != nil || s.Cron != "" || len(s.DailyTimes) != 2 || s.DailyTimes[0] == s.DailyTimes[1] {
+			return time.Time{}, fmt.Errorf("%w: choose two different daily times", ErrInvalid)
+		}
+		var earliest time.Time
+		for _, value := range s.DailyTimes {
+			t, err := time.Parse("15:04", value)
+			if err != nil || t.Format("15:04") != value {
+				return time.Time{}, fmt.Errorf("%w: invalid daily time", ErrInvalid)
+			}
+			daily := Schedule{Timezone: s.Timezone, Cron: fmt.Sprintf("%d %d * * *", t.Minute(), t.Hour())}
+			next, err := daily.NextAfter(after)
+			if err != nil {
+				return time.Time{}, err
+			}
+			if earliest.IsZero() || next.Before(earliest) {
+				earliest = next
+			}
+		}
+		return earliest, nil
+	}
 	if s.At != nil {
 		if s.Cron != "" {
 			return time.Time{}, fmt.Errorf("%w: choose cron or one-time", ErrInvalid)

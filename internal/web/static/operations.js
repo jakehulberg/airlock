@@ -151,6 +151,7 @@
       const steps = data?.steps.map(s => ({...s, title:s.title || s.key}));
       editSteps(steps || [{key:'step-1', title:''}]);
     }
+    if (kind === 'schedule') editSchedule(data);
     $(kind + '-dialog').showModal();
   }
   async function refresh() { state = await api(); snapshot = JSON.stringify(state); render(); }
@@ -299,7 +300,7 @@
     const list = $('schedule-list'); list.replaceChildren();
     for (const s of state.schedules || []) {
       const card = entity(s.name, workflowName(s.workflowId));
-      card.append(el('span', s.enabled ? 'Enabled' : 'Disabled', 'pill ' + (s.enabled ? 'ok' : 'off')), el('p', s.cron || date(s.at), 'schedule-expression'), el('p', s.timezone, 'muted'), el('p', 'Next execution: ' + date(s.next), 'muted'));
+      card.append(el('span', s.enabled ? 'Enabled' : 'Disabled', 'pill ' + (s.enabled ? 'ok' : 'off')), el('p', scheduleLabel(s), 'schedule-expression'), el('p', s.at ? localZone : s.timezone, 'muted'), el('p', 'Next run (local time): ' + date(s.next), 'muted'));
       const actions = el('div', undefined, 'ops-actions');
       actions.append(button('Edit schedule', () => openForm('schedule', s)), button(s.enabled ? 'Disable' : 'Enable', async () => { await api('/schedules/' + encodeURIComponent(s.id) + '/enabled', {enabled:!s.enabled}); await refresh(); }), button('Run now', async () => { await api('/schedules/' + encodeURIComponent(s.id) + '/run', {}); await refresh(); success('Scheduled workflow started.'); }, 'primary'));
       card.append(actions); list.append(card);
@@ -421,7 +422,100 @@
   form('agent-form', '/agents', (d, f) => ({...d, enabled:f.enabled.checked, approvalRequired:f.approvalRequired.checked, delegates:d.delegates.split(',').map(s => s.trim()).filter(Boolean)}), 'Agent saved. You can now assign it a task.');
   form('task-form', '/tasks', (d, f) => ({...d, priority:Number(d.priority), maxAttempts:Number(d.maxAttempts), timeoutSeconds:Number(d.timeoutSeconds), approvalRequired:f.approvalRequired.checked, idempotencyKey:(f.dataset.idempotencyKey ||= crypto.randomUUID())}), 'Task created. Follow its progress in Tasks.');
   form('workflow-form', '/workflows', d => ({...d, steps:readSteps()}), 'Workflow saved.');
-  form('schedule-form', '/schedules', (d, f) => ({...d, enabled:f.enabled.checked, at:d.at || null}), 'Schedule saved.');
+  const schedule = $('schedule-form'), frequency = $('frequency'), day = $('schedule-day');
+  const firstRun = $('run-time'), secondRun = $('second-run'), once = $('run-once');
+  const zone = schedule.elements.timezone, cron = schedule.elements.cron;
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  weekdays.forEach((name, i) => day.add(new Option(name, i)));
+  for (const name of ['UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]) {
+    $('timezones').append(new Option(name, name));
+  }
+  function scheduleFields(s) {
+    if (s.at) return {mode:'once'};
+    if (s.dailyTimes) return {mode:'twice', times:s.dailyTimes};
+    const match = /^(\d{1,2}) (\d{1,2})(?:,(\d{1,2}))? \* \* (\*|1-5|[0-6])$/.exec(s.cron);
+    if (!match) return {mode:'custom'};
+    const [,minute,hour,other,days] = match;
+    const time = h => h.padStart(2, '0') + ':' + minute.padStart(2, '0');
+    if (other) return days === '*' && +hour !== +other
+      ? {mode:'twice', times:[time(hour),time(other)]} : {mode:'custom'};
+    return {mode:days === '*' ? 'daily' : days === '1-5' ? 'weekdays' : 'weekly', times:[time(hour)], days};
+  }
+  function describeSchedule({mode, times, days}) {
+    const formatted = times.map(value => new Date('2000-01-01T' + value).toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'}));
+    const prefix = mode === 'weekly' ? 'Every ' + weekdays[days] : mode === 'weekdays' ? 'Weekdays' : 'Every day';
+    return prefix + ' at ' + formatted.join(' and ');
+  }
+  function scheduleLabel(s) {
+    const fields = scheduleFields(s);
+    if (fields.mode === 'once') return 'Once on ' + date(s.at);
+    return fields.mode === 'custom' ? s.cron : describeSchedule(fields);
+  }
+  function localDateTime(value) {
+    const t = new Date(value);
+    return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 23);
+  }
+  function showScheduleField(input, show) {
+    input.disabled = !show;
+    input.closest('label').hidden = !show;
+  }
+  function updateSchedule() {
+    const mode = frequency.value, twice = mode === 'twice';
+    showScheduleField(zone, mode !== 'once');
+    showScheduleField(once, mode === 'once');
+    showScheduleField(cron, mode === 'custom');
+    showScheduleField(day, mode === 'weekly');
+    showScheduleField(firstRun, mode !== 'once' && mode !== 'custom');
+    showScheduleField(secondRun, twice);
+    firstRun.closest('.form-grid').classList.toggle('paired-times', twice);
+    $('time-label').textContent = twice ? 'First run' : 'Run time';
+    const times = twice ? [firstRun.value, secondRun.value] : [firstRun.value];
+    const duplicate = twice && firstRun.value === secondRun.value;
+    secondRun.setCustomValidity(duplicate ? 'Choose two different times.' : '');
+    const summary = $('schedule-summary');
+    summary.hidden = mode === 'custom';
+    if (mode === 'once') summary.textContent = 'Uses your local time zone (' + localZone + ').';
+    else if (!summary.hidden) summary.textContent = duplicate ? 'Choose two different times.' :
+      times.every(Boolean) ? describeSchedule({mode, times, days:day.value}) + ' · ' + zone.value : 'Choose a run time.';
+  }
+  function editSchedule(data) {
+    const fields = data ? scheduleFields(data) : {mode:'daily'};
+    frequency.value = fields.mode;
+    if (fields.times) firstRun.value = fields.times[0];
+    if (fields.mode === 'twice') secondRun.value = fields.times[1];
+    if (fields.mode === 'weekly') day.value = fields.days;
+    once.dataset.original = data?.at || '';
+    if (data?.at) once.value = localDateTime(data.at);
+    updateSchedule();
+  }
+  function schedulePayload(d) {
+    const mode = frequency.value;
+    const result = {...d, enabled:schedule.elements.enabled.checked, cron:'', at:null};
+    if (mode === 'once') {
+      const original = once.dataset.original;
+      const t = new Date(once.value);
+      if (localDateTime(t).slice(0, 16) !== once.value.slice(0, 16)) throw new Error('Choose a valid local time.');
+      result.at = original && localDateTime(original) === localDateTime(t) ? original : t.toISOString();
+      result.timezone = localZone;
+    } else if (mode === 'custom') result.cron = cron.value;
+    else {
+      const [hour, minute] = firstRun.value.split(':').map(Number);
+      const days = mode === 'weekly' ? day.value : mode === 'weekdays' ? '1-5' : '*';
+      result.cron = minute + ' ' + hour + ' * * ' + days;
+      if (mode === 'twice') {
+        const [otherHour, otherMinute] = secondRun.value.split(':').map(Number);
+        if (minute === otherMinute) result.cron = minute + ' ' + hour + ',' + otherHour + ' * * *';
+        else {
+          result.cron = '';
+          result.dailyTimes = [firstRun.value, secondRun.value];
+        }
+      }
+    }
+    return result;
+  }
+  schedule.addEventListener('input', updateSchedule);
+  form('schedule-form', '/schedules', schedulePayload, 'Schedule saved.');
   const pages = {
     overview:['A clear view of your agents and their work.', 'New task', 'task'],
     tasks:['Assign work, follow progress, and review the results.', 'New task', 'task'],
